@@ -139,6 +139,7 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
 <!-- ======================= VÍDEOS ======================= -->
 <section class="tela" id="t-videos">
   <h1>Vídeos de movimento</h1><p class="sub">Tudo que a câmera gravou. Clique pra assistir; apagar manda pra lixeira do Pi (7 dias).</p>
+  <div class="linha" style="margin:-8px 0 14px"><button class="btn peq perigo" onclick="apagarTodos(diaAtual)">Apagar os vídeos deste dia</button><button class="btn peq perigo" onclick="apagarTodos(null)">Apagar TODOS os vídeos</button></div>
   <div class="dias" id="dias"></div>
   <div class="videos" id="lista-videos"></div>
 </section>
@@ -256,6 +257,16 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
       <h2 style="margin-top:18px">Raspberry Pi</h2>
       <div class="linha"><input type="text" id="cfg-pi" placeholder="IP ou james.local" style="width:180px"><button class="btn" onclick="salvarCfg()">Salvar endereço</button>
         <button class="btn" style="margin-left:auto" onclick="window.open('http://'+document.getElementById('cfg-pi').value)">Abrir painel do Pi</button></div>
+      <h2 style="margin-top:18px">Planilha do Google (listas, lembretes, anotações)</h2>
+      <div class="rot" id="pl-status" style="margin-bottom:8px">—</div>
+      <ol class="rot" style="margin:0 0 10px 18px;padding:0;line-height:1.7">
+        <li><a href="#" onclick="abrirPlanilha();return false" style="color:var(--azul)">Abra a planilha</a> → menu <b>Extensões → Apps Script</b>.</li>
+        <li>Apague o que estiver lá, clique em <button class="btn peq" onclick="copiarScript()">Copiar script</button> e cole. Salve.</li>
+        <li><b>Implantar → Nova implantação</b> → tipo <b>App da Web</b> → Executar como: <b>Eu</b>, Quem pode acessar: <b>Qualquer pessoa</b> → Implantar → autorize.</li>
+        <li>Copie a <b>URL do app da Web</b> (termina em /exec) e cole aqui:</li>
+      </ol>
+      <div class="linha"><input type="text" id="pl-url" placeholder="https://script.google.com/macros/s/.../exec" style="flex:1"><button class="btn pri" onclick="salvarPlanilha()">Conectar</button><button class="btn" onclick="sincronizar()">Sincronizar agora</button></div>
+      <label class="rot linha" style="gap:6px;margin-top:10px"><input type="checkbox" id="pl-avisos" onchange="salvarPlanilha(true)"> alarmes e lembretes do James também tocam e aparecem neste PC</label>
       <h2 style="margin-top:18px">Gerenciador</h2>
       <button class="btn perigo" onclick="sair()">Fechar gerenciador (o James continua funcionando)</button>
     </div>
@@ -266,6 +277,11 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
 
 <div id="player"><img id="pl-img" alt=""><div class="ctl"><button class="btn" onclick="tocarPausar()" id="pl-bt">Pausar</button><input type="range" id="pl-pos" min="0" value="0" oninput="pular(this.value)"><span id="pl-t">0/0</span><button class="btn perigo" onclick="apagarAberto()">Apagar</button><button class="btn" onclick="fecharPlayer()">Fechar (Esc)</button></div></div>
 <div class="toast" id="toast"></div>
+<div id="alarme" style="position:fixed;top:0;left:0;right:0;z-index:20;display:none;background:linear-gradient(90deg,#7a1020,#b3192f);padding:14px 26px;align-items:center;gap:16px;box-shadow:0 6px 30px #000a">
+  <b style="font-size:20px">⏰</b><div style="flex:1"><b id="alarme-t" style="font-size:17px">Alarme</b><div class="rot" style="color:#ffd0d6">O James está tocando o alarme agora</div></div>
+  <button class="btn" onclick="api('/pi/api/alarme/soneca',{minutos:5}).then(()=>aviso('Soneca de 5 minutos'))">Soneca 5 min</button>
+  <button class="btn pri" style="background:#fff;border-color:#fff;color:#7a1020" onclick="api('/pi/api/alarme/parar',{}).then(()=>aviso('Alarme desligado'))">Parar</button>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -298,6 +314,7 @@ async function atualizar(){
   ponto('s-pi', p ? 'on' : 'off'); $('s-pi-t').textContent = p ? `Pi (${est.pi_endereco})` : 'Pi desconectado';
   ponto('s-cer', est.cerebro ? 'on' : 'off'); ponto('s-oll', est.ollama ? 'on' : 'off');
   ponto('s-vig', p ? (p.vigilancia ? 'on' : 'alerta') : ''); $('s-vig-t').textContent = p ? (p.vigilancia ? 'Vigilância ligada' : 'Vigilância desligada') : 'Vigilância';
+  $('alarme').style.display = p && p.alarme ? 'flex' : 'none'; if (p && p.alarme) $('alarme-t').textContent = p.alarme;
   if (!p){ $('p-sub').textContent = 'Não consegui falar com o Raspberry Pi. Ele está ligado? Confira o endereço em Sistema.'; return; }
   if (telaAtual === 'painel' && !$('aovivo').src.includes('/pi/stream')) $('aovivo').src = '/pi/stream';
   $('p-sub').textContent = est.cerebro ? 'Tudo conectado. O James está inteiro.' : 'Pi ligado, mas o cérebro do notebook está desligado — ele só entende comandos simples.';
@@ -349,6 +366,11 @@ function pular(k){ pl.k = +k; mostrarQuadro(); }
 function tocarPausar(){ pl.pausado = !pl.pausado; $('pl-bt').textContent = pl.pausado ? 'Continuar' : 'Pausar'; }
 function fecharPlayer(){ clearInterval(pl.timer); $('player').style.display = 'none'; }
 async function apagarVideo(i){ const v = videos[i]; if (!confirm(`Apagar o vídeo das ${v.hora}? (vai pra lixeira do Pi)`)) return; await api('/pi/api/videos/apagar', {dia: diaAtual, hora: v.hora}); aviso('Vídeo apagado'); carregarDias(); }
+async function apagarTodos(dia){
+  const qual = dia ? `do dia ${dia.slice(8)}/${dia.slice(5, 7)}` : 'de TODOS os dias';
+  if (!confirm(`Apagar os vídeos ${qual}? Eles vão pra lixeira do Pi e somem de vez em 7 dias (dá pra falar "James, desfaz").`)) return;
+  const r = await api('/pi/api/videos/apagar_todos', {dia}); aviso(r.resposta || 'pronto'); diaAtual = null; carregarDias();
+}
 async function apagarAberto(){ fecharPlayer(); apagarVideo(pl.i); }
 document.addEventListener('keydown', e => { if ($('player').style.display !== 'flex') return; if (e.key === 'Escape') fecharPlayer(); if (e.key === ' ') { e.preventDefault(); tocarPausar(); } if (e.key === 'ArrowRight') abrirVideo(Math.min(videos.length - 1, pl.i + 1)); if (e.key === 'ArrowLeft') abrirVideo(Math.max(0, pl.i - 1)); });
 
@@ -461,9 +483,26 @@ async function dizer(){ const t = $('c-dizer').value.trim(); if (!t) return; $('
 // ---------------- sistema
 async function carregarSistema(){
   const c = await api('/g/config'); $('cfg-pi').value = c.pi || ''; $('cfg-auto').checked = c.ligar_cerebro !== false;
+  carregarPlanilha();
   $('sis-cer').textContent = est.cerebro ? `Ligado · Whisper: ${est.cerebro.whisper} · voz: ${est.cerebro.voz} · IA: ${est.cerebro.llm}` : 'Desligado. Sem ele o James não conversa nem se programa, só faz comandos simples.';
   carregarLog();
 }
+let planilhaInfo = {};
+async function carregarPlanilha(){
+  planilhaInfo = await api('/g/planilha'); const st = planilhaInfo.pi || {};
+  $('pl-url').value = planilhaInfo.url || ''; $('pl-avisos').checked = planilhaInfo.avisos_no_pc !== false;
+  $('pl-status').innerHTML = !st.configurada ? '<span style="color:var(--amarelo)">Ainda não conectada.</span> Siga os passos abaixo (uma vez só).'
+    : st.erro ? `<span style="color:var(--vermelho)">Erro:</span> ${esc(st.erro)}`
+    : `<span style="color:var(--verde)">Conectada.</span> Última sincronização: ${st.ultima ? new Date(st.ultima * 1000).toLocaleTimeString('pt-BR') : 'ainda não'} · ${st.mudancas || 0} mudanças desde que ligou.`;
+}
+function abrirPlanilha(){ window.open(planilhaInfo.link || 'https://docs.google.com/spreadsheets/d/1bAk_p4-g0iCtd3ihSiuS3-sxetoti7JzXK0EkE52-OE/edit'); }
+async function copiarScript(){ const t = await fetch('/g/planilha/script').then(r => r.text()); await navigator.clipboard.writeText(t); aviso('Script copiado (já com o seu token). Cole no Apps Script.'); }
+async function salvarPlanilha(soAvisos){
+  const corpo = {avisos_no_pc: $('pl-avisos').checked}; if (!soAvisos) corpo.url = $('pl-url').value.trim();
+  if (!soAvisos && !corpo.url.includes('script.google.com')) return aviso('Cole a URL do App da Web (script.google.com/.../exec)');
+  const r = await api('/g/planilha', corpo); aviso(r.erro || (soAvisos ? 'Salvo' : 'Conectando... sincronizando em instantes')); setTimeout(carregarPlanilha, 4000);
+}
+async function sincronizar(){ aviso('Sincronizando...'); const r = await api('/pi/api/planilha/sincronizar', {}); aviso(r.ok ? `Pronto: ${r.recebidas} recebidas, ${r.enviadas} enviadas` : 'Erro: ' + (r.erro || 'sem resposta')); carregarPlanilha(); }
 async function carregarLog(){ const de = $('log-de').value; const r = await api(de === 'pi' ? '/pi/api/logs' : '/g/cerebro/log'); $('logs').textContent = (r.linhas || [r.erro || '(vazio)']).join('\n'); $('logs').scrollTop = 1e9; }
 async function cerebro(a){ const r = await api('/g/cerebro/' + a, {}); aviso(r.msg || r.erro); setTimeout(async () => { await atualizar(); carregarSistema(); }, a === 'ligar' ? 6000 : 1500); }
 async function salvarCfg(){ await api('/g/config', {pi: $('cfg-pi').value, ligar_cerebro: $('cfg-auto').checked}); aviso('Salvo'); atualizar(); }

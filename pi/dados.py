@@ -52,20 +52,89 @@ def nome_lista(t):
     return t or "geral"
 
 
+TABELAS = ("lembretes", "notas", "itens")
+
+
 class Dados:
     def __init__(self, arquivo=ARQUIVO):
         self.lock = threading.Lock()
         self.db = sqlite3.connect(arquivo, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(ESQUEMA)
+        self._migrar()
         self.db.commit()
         self.ultimo_apagado = None  # (tabela, [ids]) para desfazer
+        self.mudou = threading.Event()  # avisa a sincronização com a planilha
+
+    def _migrar(self):
+        """Colunas pra sincronizar com o Google Sheets: uid (igual nos dois lados), atualizado e sinc.
+        Triggers marcam 'atualizado' sozinhos em qualquer mudança feita no Pi."""
+        for t in TABELAS:
+            cols = {r[1] for r in self.db.execute(f"PRAGMA table_info({t})")}
+            if "uid" not in cols:
+                self.db.execute(f"ALTER TABLE {t} ADD COLUMN uid TEXT")
+            if "atualizado" not in cols:
+                self.db.execute(f"ALTER TABLE {t} ADD COLUMN atualizado TEXT")
+            if "sinc" not in cols:
+                self.db.execute(f"ALTER TABLE {t} ADD COLUMN sinc INTEGER NOT NULL DEFAULT 0")
+            self.db.execute(f"UPDATE {t} SET uid = lower(hex(randomblob(16))) WHERE uid IS NULL")
+            self.db.execute(f"UPDATE {t} SET atualizado = criado WHERE atualizado IS NULL")
+            # o trigger de inserção só mexe se faltar uid/atualizado, e o de mudança ignora essa
+            # correção (senão um disparava o outro e a hora "mudava" sozinha, num vai e vem sem fim)
+            self.db.executescript(f"""
+                DROP TRIGGER IF EXISTS {t}_novo;
+                DROP TRIGGER IF EXISTS {t}_mudou;
+                CREATE TRIGGER {t}_novo AFTER INSERT ON {t}
+                WHEN NEW.uid IS NULL OR NEW.atualizado IS NULL BEGIN
+                  UPDATE {t} SET uid = COALESCE(NEW.uid, lower(hex(randomblob(16)))),
+                                 atualizado = COALESCE(NEW.atualizado, datetime('now','localtime'))
+                  WHERE id = NEW.id;
+                END;
+                CREATE TRIGGER {t}_mudou AFTER UPDATE ON {t}
+                WHEN NEW.atualizado IS OLD.atualizado AND NEW.sinc IS OLD.sinc AND NEW.uid IS OLD.uid BEGIN
+                  UPDATE {t} SET atualizado = datetime('now','localtime') WHERE id = NEW.id;
+                END;""")
 
     def _exec(self, sql, args=()):
         with self.lock:
             cur = self.db.execute(sql, args)
             self.db.commit()
-            return cur
+        if sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")):
+            self.mudou.set()
+        return cur
+
+    # ---------------------------------------------------------------- sincronização (Google Sheets)
+    def todas(self, tabela):
+        assert tabela in TABELAS
+        with self.lock:
+            return [dict(r) for r in self.db.execute(f"SELECT * FROM {tabela}").fetchall()]
+
+    def importar(self, tabela, uid, campos, atualizado):
+        """Grava o que veio da planilha (sem disparar nova sincronização)."""
+        assert tabela in TABELAS
+        with self.lock:
+            existe = self.db.execute(f"SELECT id FROM {tabela} WHERE uid=?", (uid,)).fetchone()
+            if existe:
+                sets = ", ".join(f"{k}=?" for k in campos)
+                self.db.execute(f"UPDATE {tabela} SET {sets}, apagado=0, sinc=1, atualizado=? WHERE uid=?",
+                                (*campos.values(), atualizado, uid))
+            else:
+                campos = dict(campos)
+                campos.setdefault("criado", atualizado)
+                nomes = ", ".join(list(campos) + ["uid", "atualizado", "sinc"])
+                marcas = ", ".join("?" * (len(campos) + 3))
+                self.db.execute(f"INSERT INTO {tabela} ({nomes}) VALUES ({marcas})", (*campos.values(), uid, atualizado, 1))
+            self.db.commit()
+
+    def marcar_sinc(self, tabela, uid):
+        with self.lock:
+            self.db.execute(f"UPDATE {tabela} SET sinc=1 WHERE uid=? AND sinc=0", (uid,))
+            self.db.commit()
+
+    def purgar(self, tabela, uid):
+        with self.lock:
+            self.db.execute(f"DELETE FROM {tabela} WHERE uid=?", (uid,))
+            self.db.commit()
 
     def _todos(self, sql, args=()):
         with self.lock:

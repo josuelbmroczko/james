@@ -260,6 +260,8 @@ FERRAMENTAS = [
     _f("ver_codigo", "Mostra no monitor o código de uma habilidade.", {"nome": _S}, ["nome"]),
     _f("fogao", "O dono avisa que ligou ou desligou o fogão (o James vigia o tempo e se ele sair da cozinha).",
        {"ligado": {"type": "boolean"}}, ["ligado"]),
+    _f("apagar_todos_videos", "Apaga TODOS os vídeos (ou os de um dia). O James pede confirmação antes.",
+       {"dia": {"type": "string", "description": "hoje, ontem, YYYY-MM-DD ou vazio para todos"}}),
     _f("cozinha_status", "Diz se a geladeira está aberta e se o fogão está ligado (câmera da cozinha)."),
 ]
 NOMES_FERRAMENTAS = {f["function"]["name"] for f in FERRAMENTAS}

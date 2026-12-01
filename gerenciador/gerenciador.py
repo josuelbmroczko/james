@@ -175,6 +175,76 @@ def desligar_cerebro():
     return "já estava desligado"
 
 
+# ---------------------------------------------------------------- avisos no PC
+LINK_PLANILHA = "https://docs.google.com/spreadsheets/d/1bAk_p4-g0iCtd3ihSiuS3-sxetoti7JzXK0EkE52-OE/edit"
+SOM_ALARME = r"C:\Windows\Media\Alarm01.wav"
+SOM_AVISO = r"C:\Windows\Media\Windows Notify Calendar.wav"
+
+
+def notificar(titulo, texto):
+    """Notificação do Windows (canto da tela), sem instalar nada."""
+    script = (
+        "$x=[Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]"
+        "::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+        "$t=$x.GetElementsByTagName('text');"
+        "$t.Item(0).AppendChild($x.CreateTextNode($env:JAMES_T))>$null;"
+        "$t.Item(1).AppendChild($x.CreateTextNode($env:JAMES_M))>$null;"
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
+        "'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
+        ".Show([Windows.UI.Notifications.ToastNotification]::new($x))")
+    try:
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script],
+                         env={**os.environ, "JAMES_T": titulo, "JAMES_M": texto}, creationflags=SEM_JANELA)
+    except OSError as e:
+        log.warning("notificação: %s", e)
+
+
+def tocar(som, repetir=False):
+    try:
+        import winsound
+        if som is None:
+            winsound.PlaySound(None, 0)
+        elif os.path.exists(som):
+            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | (winsound.SND_LOOP if repetir else 0)
+            winsound.PlaySound(som, flags)
+    except (ImportError, RuntimeError) as e:
+        log.warning("som: %s", e)
+
+
+def vigiar_alarmes():
+    """Quando o James toca um alarme ou avisa um lembrete no Pi, o PC também avisa."""
+    alarme_antes, aviso_antes = "", ""
+    while True:
+        time.sleep(2)
+        if not cfg.get("avisos_no_pc", True):
+            continue
+        try:
+            e = sessao.get(url_pi() + "/api/estado", timeout=3).json()
+        except (requests.RequestException, ValueError):
+            continue
+        alarme, aviso = e.get("alarme") or "", e.get("aviso") or ""
+        if alarme and not alarme_antes:
+            log.info("alarme no PC: %s", alarme)
+            notificar("⏰ James — alarme", alarme)
+            tocar(SOM_ALARME, repetir=True)
+        elif alarme_antes and not alarme:
+            tocar(None)
+        if aviso and aviso != aviso_antes:
+            log.info("aviso no PC: %s", aviso)
+            notificar("James", aviso)
+            if not alarme:
+                tocar(SOM_AVISO)
+        alarme_antes, aviso_antes = alarme, aviso
+
+
+def token_planilha():
+    if not cfg.get("planilha_token"):
+        import secrets
+        cfg["planilha_token"] = secrets.token_urlsafe(18)
+        salvar_config(cfg)
+    return cfg["planilha_token"]
+
+
 # ---------------------------------------------------------------- rotas do gerenciador
 @app.get("/")
 def inicio():
@@ -225,6 +295,39 @@ def g_config():
             cfg["ligar_cerebro"] = bool(d["ligar_cerebro"])
         salvar_config(cfg)
     return jsonify(cfg)
+
+
+@app.get("/g/planilha")
+def g_planilha():
+    try:
+        st = sessao.get(url_pi() + "/api/planilha", timeout=3).json()
+    except (requests.RequestException, ValueError):
+        st = {}
+    return jsonify(link=LINK_PLANILHA, token=token_planilha(), url=cfg.get("planilha_url", ""), pi=st,
+                   avisos_no_pc=cfg.get("avisos_no_pc", True))
+
+
+@app.post("/g/planilha")
+def g_planilha_salvar():
+    d = request.get_json(silent=True) or {}
+    if "url" in d:
+        cfg["planilha_url"] = str(d["url"]).strip()
+    if "avisos_no_pc" in d:
+        cfg["avisos_no_pc"] = bool(d["avisos_no_pc"])
+    salvar_config(cfg)
+    try:
+        r = sessao.post(url_pi() + "/api/planilha", json={"url": cfg.get("planilha_url", ""),
+                                                          "token": token_planilha()}, timeout=5).json()
+    except (requests.RequestException, ValueError) as e:
+        return jsonify(erro=f"não consegui falar com o Pi: {e}"), 502
+    return jsonify(ok=True, pi=r)
+
+
+@app.get("/g/planilha/script")
+def g_planilha_script():
+    with open(os.path.join(RAIZ, "planilha", "Codigo.gs"), encoding="utf-8") as f:
+        codigo = f.read().replace("COLE_O_TOKEN_AQUI", token_planilha())
+    return Response(codigo, content_type="text/plain; charset=utf-8")
 
 
 @app.post("/g/sair")
@@ -284,6 +387,7 @@ if __name__ == "__main__":
         sys.exit(0)
     log.info("gerenciador iniciando")
     threading.Thread(target=achar_pi, daemon=True).start()
+    threading.Thread(target=vigiar_alarmes, daemon=True).start()
     if cfg.get("ligar_cerebro", True) and "--sem-cerebro" not in sys.argv:
         threading.Thread(target=ligar_cerebro, daemon=True).start()
     if "--sem-janela" not in sys.argv:

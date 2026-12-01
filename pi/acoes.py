@@ -402,13 +402,50 @@ class Acoes:
             return f"Apaguei {'a' if nome == 'anotação' else 'o'} {nome} {n}. Se foi engano, diga desfaz."
         return "Isso eu não consigo apagar."
 
+    def a_apagar_todos_videos(self, dia=None):
+        """Pede confirmação antes ("sim" apaga). dia=None -> todos os dias."""
+        dias = [self._dia(dia)] if dia else self.camera.listar_dias()
+        total = sum(len(self._videos(d)) for d in dias)
+        if not total:
+            return "Não tem nenhum vídeo pra apagar."
+        self.pendente = {"tipo": "apagar_videos", "dia": dia, "quando": time.time()}
+        onde = f"de {self._rotulo_dia(self._dia(dia))}" if dia else "no total"
+        return (f"Tem certeza? São {plural(total, 'vídeo', 'vídeos')} {onde}. Vão pra lixeira e somem de vez "
+                "em 7 dias. Fala sim pra apagar.")
+
+    def apagar_videos_agora(self, dia=None):
+        dias = [self._dia(dia)] if dia else self.camera.listar_dias()
+        os.makedirs(self.lixeira, exist_ok=True)
+        movidos, total = [], 0
+        for d in dias:
+            origem = os.path.join(self.camera.pasta, d)
+            if not os.path.isdir(origem):
+                continue
+            total += len(self._videos(d))
+            destino = os.path.join(self.lixeira, f"{d}_tudo_{int(time.time())}")
+            shutil.move(origem, destino)
+            movidos.append((origem, destino))
+        if movidos:
+            self.lixeira_videos.append(("grupo", movidos))
+            self.ultimo_apagado = "videos"
+        self.estado.set(tela=None, eventos_hoje=0 if not dia or self._dia(dia) == self._dia(None) else self.estado.eventos_hoje)
+        log.info("apagados %d vídeos (%s)", total, dia or "todos")
+        return f"Apaguei {plural(total, 'vídeo', 'vídeos')}. Se foi engano, diga desfaz."
+
     def a_desfazer(self):
         if self.ultimo_apagado == "videos" and self.lixeira_videos:
-            origem, destino = self.lixeira_videos.pop()
-            os.makedirs(os.path.dirname(origem), exist_ok=True)
-            shutil.move(destino, origem)
+            ultimo = self.lixeira_videos.pop()
+            pares = ultimo[1] if ultimo[0] == "grupo" else [ultimo]
+            for origem, destino in pares:
+                if os.path.exists(origem):  # a câmera já criou a pasta do dia de novo: junta
+                    for nome in os.listdir(destino):
+                        shutil.move(os.path.join(destino, nome), os.path.join(origem, nome))
+                    shutil.rmtree(destino, ignore_errors=True)
+                else:
+                    os.makedirs(os.path.dirname(origem), exist_ok=True)
+                    shutil.move(destino, origem)
             self.ultimo_apagado = "videos" if self.lixeira_videos else None
-            return "Pronto, recuperei o vídeo."
+            return "Pronto, recuperei os vídeos." if len(pares) > 1 or ultimo[0] == "grupo" else "Pronto, recuperei o vídeo."
         if self.dados.desfazer():
             self.ultimo_apagado = None
             return "Pronto, desfiz."
@@ -516,7 +553,10 @@ class Acoes:
             return "Não tem nada esperando confirmação."
         self.pendente = None
         self.estado.set(tela=None)
-        if sim in (False, "false", "nao", "não", 0):
+        nao = sim in (False, "false", "nao", "não", 0)
+        if p.get("tipo") == "apagar_videos":
+            return "Beleza, não apaguei nada." if nao else self.apagar_videos_agora(p.get("dia"))
+        if nao:
             return "Beleza, joguei fora."
         nome = self.habilidades.instalar(p["codigo"])
         g = p["meta"]["GATILHOS"][0]

@@ -13,6 +13,7 @@ from cozinha import Cozinha
 from config import carregar
 from estado import Estado, nomear_thread
 from habilidades import Habilidades
+from planilha import Planilha
 from voz import Voz
 
 
@@ -58,6 +59,8 @@ def main():
     voz.start()
     agenda.start()
     cozinha.start()
+    planilha = Planilha(cfg, estado, dados)
+    planilha.start()
     if cfg["tela"] and not a.sem_tela:
         from tela import Tela
         Tela(cfg, estado, camera).start()
@@ -66,7 +69,7 @@ def main():
     nomear_thread("james-web")
     porta = a.porta or cfg["porta_web"]
     logging.getLogger("james").info("painel web na porta %d", porta)
-    criar_app(cfg, estado, camera, voz, comandos, dados, cozinha).run(host="0.0.0.0", port=porta, threaded=True)
+    criar_app(cfg, estado, camera, voz, comandos, dados, cozinha, planilha).run(host="0.0.0.0", port=porta, threaded=True)
 
 
 if __name__ == "__main__":

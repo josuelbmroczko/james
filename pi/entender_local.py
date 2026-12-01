@@ -153,6 +153,12 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
     if re.search(r"\b(desfaz|desfazer|desfaca|recupera|volta o que (voce )?apagou)\b", n):
         return [("desfazer", {})]
 
+    # --- apagar TODOS os vídeos (pede confirmação) ---
+    if re.search(r"\b(apaga|apague|apagar|deleta|exclui|limpa|limpe|remove)\b.*\b(todos|todas|tudo)\b.*\b(videos?|gravacoes|filmagens)\b|"
+                 r"\b(limpa|limpe) (os |as )?(videos|gravacoes)\b", n):
+        dia = "ontem" if " ontem" in s else "hoje" if " hoje" in s else None
+        return [("apagar_todos_videos", {"dia": dia})]
+
     # --- apagar número N (da tela atual) ---
     m = re.search(r"\b(apaga|apague|apagar|deleta|deletar|exclui|excluir|remove|remover|tira)\s+(?:o |a )?"
                   r"(video|lembrete|alarme|nota|anotacao|item)?\s*(?:de )?(?:numero |n )?" + NUM + r"\b", n)

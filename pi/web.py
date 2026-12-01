@@ -132,7 +132,7 @@ $('ao-vivo').src='/stream';atualizar();carregarDias();setInterval(atualizar,2000
 </script></body></html>"""
 
 
-def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None):
+def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None, planilha=None):
     app = Flask(__name__)
     senha = cfg.get("senha_web") or ""
 
@@ -440,6 +440,48 @@ def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None):
     def api_som_latido_testar():
         threading.Thread(target=cozinha.latido, kwargs={"forcar": True}, daemon=True).start()
         return jsonify(ok=True)
+
+    # ---- planilha (Google Sheets) ----
+    @app.get("/api/planilha")
+    @protegido
+    def api_planilha():
+        return jsonify(planilha.resumo() if planilha else {})
+
+    @app.post("/api/planilha")
+    @protegido
+    def api_planilha_config():
+        d = request.get_json(silent=True) or {}
+        planilha.configurar(d.get("url"), d.get("token"))
+        return jsonify(planilha.resumo())
+
+    @app.post("/api/planilha/sincronizar")
+    @protegido
+    def api_planilha_sincronizar():
+        try:
+            recebidas, enviadas = planilha.sincronizar()
+            planilha.status.update(ultima=time.time(), erro=None)
+            return jsonify(ok=True, recebidas=recebidas, enviadas=enviadas)
+        except Exception as e:  # noqa: BLE001
+            planilha.status["erro"] = str(e)[:200]
+            return jsonify(ok=False, erro=str(e)[:200]), 502
+
+    # ---- alarme tocando (pra parar pelo PC) ----
+    @app.post("/api/alarme/parar")
+    @protegido
+    def api_alarme_parar():
+        return jsonify(ok=comandos.acoes.agenda.parar())
+
+    @app.post("/api/alarme/soneca")
+    @protegido
+    def api_alarme_soneca():
+        m = (request.get_json(silent=True) or {}).get("minutos", 5)
+        return jsonify(ok=comandos.acoes.agenda.soneca(int(m)))
+
+    @app.post("/api/videos/apagar_todos")
+    @protegido
+    def api_videos_apagar_todos():
+        d = request.get_json(silent=True) or {}
+        return jsonify(resposta=comandos.acoes.apagar_videos_agora(d.get("dia")))
 
     @app.get("/api/logs")
     @protegido
