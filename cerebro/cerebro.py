@@ -458,6 +458,41 @@ def ver_memoria():
     return jsonify(fatos=mente.fatos)
 
 
+@app.post("/memoria")
+def nova_memoria():
+    fato = ((request.get_json(silent=True) or {}).get("fato") or "").strip()
+    if not fato:
+        return jsonify(erro="fato vazio"), 400
+    with mente.lock:
+        if fato.lower() not in (f.lower() for f in mente.fatos):
+            mente.fatos = (mente.fatos + [fato])[-MAX_FATOS:]
+            mente._salvar_memoria()
+    return jsonify(fatos=mente.fatos)
+
+
+@app.delete("/memoria/<int:i>")
+def apagar_memoria(i):
+    with mente.lock:
+        if 0 <= i < len(mente.fatos):
+            mente.fatos.pop(i)
+            mente._salvar_memoria()
+    return jsonify(fatos=mente.fatos)
+
+
+@app.get("/diario")
+def ver_diario():
+    return jsonify(diario=mente.diario, recentes=len(mente.hist))
+
+
+@app.delete("/diario")
+def apagar_diario():
+    with mente.lock:
+        mente.diario, mente.hist = [], []
+        mente._gravar(DIARIO, mente.diario)
+        mente._salvar_hist()
+    return jsonify(ok=True)
+
+
 @app.post("/transcrever")
 def transcrever():
     if ouvido.modelo is None:

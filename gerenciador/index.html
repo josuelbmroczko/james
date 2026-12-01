@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gerenciador do James</title>
+<style>
+:root{
+  --bg:#090b12;--painel:#11141f;--card:#161a28;--linha:#252b3f;--linha2:#30374f;
+  --tx:#e7eaf3;--mut:#8b93ab;--fraco:#5d657d;
+  --azul:#4aa3ff;--verde:#3ddc8f;--amarelo:#ffc857;--vermelho:#ff5c6c;--roxo:#a78bfa;
+  --raio:14px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--tx);font:14px/1.45 "Segoe UI",system-ui,sans-serif;display:flex;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+/* ---- barra lateral ---- */
+aside{width:228px;flex:none;background:var(--painel);border-right:1px solid var(--linha);display:flex;flex-direction:column;padding:18px 12px}
+.marca{display:flex;align-items:center;gap:12px;padding:4px 10px 18px}
+.olhos{display:flex;gap:6px}
+.olhos i{width:13px;height:22px;border-radius:7px;background:var(--azul);box-shadow:0 0 12px var(--azul);animation:piscar 6s infinite}
+@keyframes piscar{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.12)}}
+.marca b{font-size:18px;letter-spacing:.02em}.marca small{display:block;color:var(--mut);font-size:12px;margin-top:-2px}
+nav button{width:100%;display:flex;align-items:center;gap:11px;background:none;border:0;border-radius:10px;padding:10px 12px;margin:2px 0;color:var(--mut);cursor:pointer;text-align:left}
+nav button:hover{background:#1a1f30;color:var(--tx)}
+nav button.ativo{background:#1d2540;color:var(--tx);box-shadow:inset 3px 0 0 var(--azul)}
+nav svg{width:18px;height:18px;flex:none}
+.saude{margin-top:auto;border-top:1px solid var(--linha);padding:14px 8px 0;display:grid;gap:7px;font-size:12.5px;color:var(--mut)}
+.saude div{display:flex;align-items:center;gap:8px}
+.ponto{width:8px;height:8px;border-radius:50%;background:var(--fraco);flex:none}
+.on{background:var(--verde);box-shadow:0 0 8px var(--verde)}.alerta{background:var(--amarelo)}.off{background:var(--vermelho)}
+/* ---- conteúdo ---- */
+main{flex:1;overflow:auto;padding:26px 30px 40px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 22px}
+.tela{display:none}.tela.ativa{display:block}
+.grade{display:grid;gap:16px}
+.g2{grid-template-columns:1.35fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:1100px){.g2,.g3{grid-template-columns:1fr}.g4{grid-template-columns:repeat(2,1fr)}}
+.card{background:var(--card);border:1px solid var(--linha);border-radius:var(--raio);padding:16px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--mut);margin:0 0 12px;font-weight:600;display:flex;align-items:center;gap:8px}
+.card h2 .acoes{margin-left:auto;display:flex;gap:6px;text-transform:none;letter-spacing:0}
+.num{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}.num small{font-size:13px;color:var(--mut);font-weight:400;margin-left:4px}
+.rot{color:var(--mut);font-size:12.5px}
+.barra{height:6px;border-radius:3px;background:#22283b;overflow:hidden;margin-top:8px}.barra i{display:block;height:100%;background:var(--azul);border-radius:3px}
+.btn{background:#20263a;border:1px solid var(--linha2);border-radius:10px;padding:8px 14px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:#283049}.btn.pri{background:var(--azul);border-color:var(--azul);color:#06111f;font-weight:600}
+.btn.perigo:hover{background:#3a1d25;border-color:var(--vermelho);color:#ffb3bc}
+.btn.peq{padding:5px 10px;font-size:12.5px}
+input[type=text],input[type=datetime-local],select,textarea{background:#0d1019;border:1px solid var(--linha2);border-radius:10px;padding:8px 11px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--azul)}
+.linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.vazio{color:var(--fraco);padding:18px 4px;text-align:center}
+/* câmera */
+.camera{position:relative;border-radius:12px;overflow:hidden;background:#000;aspect-ratio:4/3}
+.camera img{width:100%;height:100%;object-fit:cover;display:block}
+.selo{position:absolute;top:10px;left:10px;background:#000a;padding:4px 10px;border-radius:20px;font-size:12px;display:flex;gap:6px;align-items:center}
+.rec{position:absolute;top:10px;right:10px;background:var(--vermelho);color:#fff;padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600;display:none}
+/* listas */
+.item{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--linha)}
+.item:last-child{border-bottom:0}.item .txt{flex:1;min-width:0}.item .txt small{display:block;color:var(--mut);font-size:12px}
+.tag{font-size:11px;padding:2px 8px;border-radius:20px;background:#22283b;color:var(--mut)}
+.tag.cuidado{background:#3a1d2a;color:#ff9fb0}.tag.alarme{background:#3a321b;color:var(--amarelo)}
+/* vídeos */
+.dias{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.dias button{border:1px solid var(--linha2);background:none;border-radius:20px;padding:5px 12px;cursor:pointer;color:var(--mut)}
+.dias button.ativo{background:var(--azul);border-color:var(--azul);color:#06111f;font-weight:600}
+.videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.vid{background:#0d1019;border:1px solid var(--linha);border-radius:12px;overflow:hidden;cursor:pointer;position:relative}
+.vid img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:#000}
+.vid div{padding:8px 10px;display:flex;justify-content:space-between;font-size:12.5px}
+.vid .x{position:absolute;top:6px;right:6px;opacity:0;transition:.15s}.vid:hover .x{opacity:1}
+.vid .n{position:absolute;top:6px;left:6px;background:#000b;border-radius:6px;padding:1px 7px;font-size:12px}
+/* player */
+#player{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;flex-direction:column;z-index:10;gap:12px}
+#player img{max-width:92vw;max-height:78vh;border-radius:10px}
+#player .ctl{display:flex;gap:10px;align-items:center;color:var(--mut)}
+#player input[type=range]{width:420px}
+/* chat */
+#chat{height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px}
+.msg{max-width:72%;padding:9px 13px;border-radius:14px;line-height:1.4}
+.eu{align-self:flex-end;background:#1f3a66}.ele{align-self:flex-start;background:#1c2133;border:1px solid var(--linha)}
+pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:12px;overflow:auto;max-height:56vh;font:12.5px/1.5 Consolas,monospace;margin:0;white-space:pre-wrap}
+.toast{position:fixed;bottom:22px;right:22px;background:#1d2540;border:1px solid var(--linha2);padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;pointer-events:none}
+.toast.ver{opacity:1}
+</style>
+</head>
+<body>
+<aside>
+  <div class="marca"><div class="olhos"><i></i><i></i></div><div><b>James</b><small>gerenciador</small></div></div>
+  <nav id="menu">
+    <button data-t="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</button>
+    <button data-t="videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>Vídeos</button>
+    <button data-t="agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Agenda e listas</button>
+    <button data-t="habilidades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Habilidades</button>
+    <button data-t="memoria"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/></svg>Memória</button>
+    <button data-t="conversar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Conversar</button>
+    <button data-t="sistema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Sistema</button>
+  </nav>
+  <div class="saude">
+    <div><span class="ponto" id="s-pi"></span><span id="s-pi-t">Raspberry Pi</span></div>
+    <div><span class="ponto" id="s-cer"></span><span>Cérebro (notebook)</span></div>
+    <div><span class="ponto" id="s-oll"></span><span>Ollama</span></div>
+    <div><span class="ponto" id="s-vig"></span><span id="s-vig-t">Vigilância</span></div>
+  </div>
+</aside>
+
+<main>
+<!-- ======================= PAINEL ======================= -->
+<section class="tela ativa" id="t-painel">
+  <h1>Painel</h1><p class="sub" id="p-sub">Conectando ao James...</p>
+  <div class="grade g2">
+    <div class="card">
+      <h2>Câmera ao vivo<span class="acoes"><button class="btn peq" onclick="tirarFoto()">Tirar foto</button><button class="btn peq" id="b-vig" onclick="alternarVig()">Vigilância</button></span></h2>
+      <div class="camera"><img id="aovivo" alt=""><div class="selo"><span class="ponto" id="cam-p"></span><span id="cam-t">câmera</span></div><div class="rec" id="rec">● GRAVANDO</div></div>
+    </div>
+    <div class="grade" style="align-content:start">
+      <div class="card"><h2>Agora</h2>
+        <div class="linha" style="gap:20px">
+          <div><div class="rot">Modo</div><div class="num" id="p-modo" style="font-size:19px">—</div></div>
+          <div><div class="rot">Vídeos hoje</div><div class="num" id="p-ev">—</div></div>
+          <div><div class="rot">Último movimento</div><div class="num" id="p-mov" style="font-size:19px">—</div></div>
+        </div>
+        <div style="margin-top:14px" class="rot">Última conversa</div>
+        <div id="p-conv" style="margin-top:4px;color:var(--mut)">—</div>
+      </div>
+      <div class="card"><h2>Próximos lembretes<span class="acoes"><button class="btn peq" onclick="ir('agenda')">ver tudo</button></span></h2><div id="p-lem"></div></div>
+    </div>
+  </div>
+  <div class="grade g4" style="margin-top:16px">
+    <div class="card"><div class="rot">RAM livre do Pi</div><div class="num" id="m-ram">—</div><div class="barra"><i id="b-ram"></i></div></div>
+    <div class="card"><div class="rot">Disco de vídeos</div><div class="num" id="m-disco">—</div><div class="barra"><i id="b-disco"></i></div></div>
+    <div class="card"><div class="rot">Temperatura</div><div class="num" id="m-temp">—</div><div class="barra"><i id="b-temp"></i></div></div>
+    <div class="card"><div class="rot">Energia (fonte)</div><div class="num" id="m-ener" style="font-size:17px">—</div><div class="rot" id="m-fps" style="margin-top:8px"></div></div>
+  </div>
+</section>
+
+<!-- ======================= VÍDEOS ======================= -->
+<section class="tela" id="t-videos">
+  <h1>Vídeos de movimento</h1><p class="sub">Tudo que a câmera gravou. Clique pra assistir; apagar manda pra lixeira do Pi (7 dias).</p>
+  <div class="dias" id="dias"></div>
+  <div class="videos" id="lista-videos"></div>
+</section>
+
+<!-- ======================= AGENDA ======================= -->
+<section class="tela" id="t-agenda">
+  <h1>Agenda, notas e listas</h1><p class="sub">É a mesma memória que o James usa quando você fala com ele.</p>
+  <div class="grade g3">
+    <div class="card"><h2>Lembretes e alarmes</h2>
+      <div class="linha" style="margin-bottom:10px">
+        <input type="text" id="l-txt" placeholder="Lembrar de..." style="flex:1;min-width:140px">
+        <input type="datetime-local" id="l-quando">
+        <select id="l-rep"><option value="nao">uma vez</option><option value="diario">todo dia</option><option value="dias_uteis">dias úteis</option><option value="semanal">semanal</option></select>
+        <select id="l-tipo"><option value="lembrete">lembrete</option><option value="cuidado">remédio/cuidado</option><option value="alarme">alarme</option></select>
+        <button class="btn pri" onclick="novoLem()">Adicionar</button>
+      </div><div id="a-lem"></div></div>
+    <div class="card"><h2>Anotações</h2>
+      <div class="linha" style="margin-bottom:10px"><input type="text" id="n-txt" placeholder="Nova anotação..." style="flex:1" onkeydown="if(event.key==='Enter')novaNota()"><button class="btn pri" onclick="novaNota()">Anotar</button></div>
+      <div id="a-not"></div></div>
+    <div class="card"><h2>Listas</h2>
+      <div class="linha" style="margin-bottom:10px"><input type="text" id="i-lista" placeholder="lista" value="compras" style="width:110px"><input type="text" id="i-txt" placeholder="itens, separados por vírgula" style="flex:1" onkeydown="if(event.key==='Enter')novoItem()"><button class="btn pri" onclick="novoItem()">+</button></div>
+      <div id="a-lis"></div></div>
+  </div>
+</section>
+
+<!-- ======================= HABILIDADES ======================= -->
+<section class="tela" id="t-habilidades">
+  <h1>Habilidades que ele criou</h1><p class="sub">Peça por voz: <i>"James, aprende a..."</i>. Aqui você vê o código, testa e remove.</p>
+  <div class="grade g2"><div class="card"><h2>Instaladas</h2><div id="h-lista"></div></div>
+  <div class="card"><h2 id="h-titulo">Código</h2><pre id="h-codigo">Escolha uma habilidade.</pre></div></div>
+</section>
+
+<!-- ======================= MEMÓRIA ======================= -->
+<section class="tela" id="t-memoria">
+  <h1>Memória do James</h1><p class="sub">O que ele sabe sobre você e o diário das conversas. Fica só no seu notebook.</p>
+  <div class="grade g2">
+    <div class="card"><h2>Fatos sobre você</h2>
+      <div class="linha" style="margin-bottom:10px"><input type="text" id="f-txt" placeholder='ex.: "o dono se chama Josuel"' style="flex:1" onkeydown="if(event.key==='Enter')novoFato()"><button class="btn pri" onclick="novoFato()">Ensinar</button></div>
+      <div id="m-fatos"></div></div>
+    <div class="card"><h2>Diário<span class="acoes"><button class="btn peq perigo" onclick="limparDiario()">apagar diário</button></span></h2><div id="m-diario"></div></div>
+  </div>
+</section>
+
+<!-- ======================= CONVERSAR ======================= -->
+<section class="tela" id="t-conversar">
+  <h1>Conversar com o James</h1><p class="sub">Funciona igual a falar com ele — inclusive pedir alarmes, vídeos e habilidades.</p>
+  <div class="card"><div id="chat"></div>
+    <div class="linha" style="margin-top:12px"><input type="text" id="c-txt" placeholder="Escreva pro James..." style="flex:1" onkeydown="if(event.key==='Enter')enviar()">
+      <label class="rot linha" style="gap:6px"><input type="checkbox" id="c-alto" checked> falar na caixinha</label>
+      <button class="btn pri" onclick="enviar()">Enviar</button></div>
+    <div class="linha" style="margin-top:8px"><input type="text" id="c-dizer" placeholder="Fazer o James dizer exatamente isso..." style="flex:1" onkeydown="if(event.key==='Enter')dizer()"><button class="btn" onclick="dizer()">Dizer</button></div>
+  </div>
+</section>
+
+<!-- ======================= SISTEMA ======================= -->
+<section class="tela" id="t-sistema">
+  <h1>Sistema</h1><p class="sub">Cérebro do notebook, conexão com o Pi e o que está acontecendo por dentro.</p>
+  <div class="grade g2">
+    <div class="card"><h2>Cérebro (notebook)</h2>
+      <p class="rot" id="sis-cer">—</p>
+      <div class="linha"><button class="btn pri" onclick="cerebro('ligar')">Ligar cérebro</button><button class="btn perigo" onclick="cerebro('desligar')">Desligar cérebro</button>
+        <label class="rot linha" style="gap:6px;margin-left:auto"><input type="checkbox" id="cfg-auto" onchange="salvarCfg()"> ligar junto com o gerenciador</label></div>
+      <h2 style="margin-top:18px">Raspberry Pi</h2>
+      <div class="linha"><input type="text" id="cfg-pi" placeholder="IP ou james.local" style="width:180px"><button class="btn" onclick="salvarCfg()">Salvar endereço</button>
+        <button class="btn" style="margin-left:auto" onclick="window.open('http://'+document.getElementById('cfg-pi').value)">Abrir painel do Pi</button></div>
+      <h2 style="margin-top:18px">Gerenciador</h2>
+      <button class="btn perigo" onclick="sair()">Fechar gerenciador (o James continua funcionando)</button>
+    </div>
+    <div class="card"><h2>O que está acontecendo<span class="acoes"><select id="log-de" onchange="carregarLog()"><option value="pi">Raspberry Pi</option><option value="cerebro">Cérebro</option></select><button class="btn peq" onclick="carregarLog()">atualizar</button></span></h2><pre id="logs">...</pre></div>
+  </div>
+</section>
+</main>
+
+<div id="player"><img id="pl-img" alt=""><div class="ctl"><button class="btn" onclick="tocarPausar()" id="pl-bt">Pausar</button><input type="range" id="pl-pos" min="0" value="0" oninput="pular(this.value)"><span id="pl-t">0/0</span><button class="btn perigo" onclick="apagarAberto()">Apagar</button><button class="btn" onclick="fecharPlayer()">Fechar (Esc)</button></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(url, corpo, metodo){
+  const op = corpo !== undefined ? {method: metodo || 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(corpo)} : (metodo ? {method: metodo} : {});
+  const r = await fetch(url, op); return r.json().catch(() => ({}));
+}
+function aviso(t){ const e = $('toast'); e.textContent = t; e.classList.add('ver'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('ver'), 2600); }
+function vazio(el, txt){ el.innerHTML = `<div class="vazio">${txt}</div>`; }
+const ponto = (id, cls) => $(id).className = 'ponto ' + cls;
+
+// ---------------- navegação
+let telaAtual = 'painel';
+function ir(t){
+  telaAtual = t;
+  document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t));
+  document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
+  ({videos: carregarDias, agenda: carregarAgenda, habilidades: carregarHab, memoria: carregarMemoria, sistema: carregarSistema})[t]?.();
+  $('aovivo').src = t === 'painel' && est.pi ? '/pi/stream' : '';
+}
+document.querySelectorAll('#menu button').forEach(b => b.onclick = () => ir(b.dataset.t));
+
+// ---------------- estado geral
+let est = {};
+const MODOS = {ocioso:'parado', ouvindo:'ouvindo', pensando:'pensando', falando:'falando', iniciando:'ligando'};
+async function atualizar(){
+  try { est = await api('/g/estado'); } catch { est = {}; }
+  const p = est.pi;
+  ponto('s-pi', p ? 'on' : 'off'); $('s-pi-t').textContent = p ? `Pi (${est.pi_endereco})` : 'Pi desconectado';
+  ponto('s-cer', est.cerebro ? 'on' : 'off'); ponto('s-oll', est.ollama ? 'on' : 'off');
+  ponto('s-vig', p ? (p.vigilancia ? 'on' : 'alerta') : ''); $('s-vig-t').textContent = p ? (p.vigilancia ? 'Vigilância ligada' : 'Vigilância desligada') : 'Vigilância';
+  if (!p){ $('p-sub').textContent = 'Não consegui falar com o Raspberry Pi. Ele está ligado? Confira o endereço em Sistema.'; return; }
+  if (telaAtual === 'painel' && !$('aovivo').src.includes('/pi/stream')) $('aovivo').src = '/pi/stream';
+  $('p-sub').textContent = est.cerebro ? 'Tudo conectado. O James está inteiro.' : 'Pi ligado, mas o cérebro do notebook está desligado — ele só entende comandos simples.';
+  $('p-modo').textContent = MODOS[p.modo] || p.modo; $('p-ev').textContent = p.eventos_hoje;
+  $('p-mov').textContent = p.ultimo_movimento ? new Date(p.ultimo_movimento * 1000).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '—';
+  $('p-conv').innerHTML = p.ouvido || p.resposta ? `${p.ouvido ? '<b>você:</b> ' + esc(p.ouvido) + '<br>' : ''}<b>James:</b> ${esc(p.resposta)}` : '—';
+  $('b-vig').textContent = p.vigilancia ? 'Desligar vigilância' : 'Ligar vigilância';
+  ponto('cam-p', p.camera_ok ? 'on' : 'off'); $('cam-t').textContent = p.camera_ok ? `ao vivo${p.camera_fps ? ' · ' + p.camera_fps + ' fps' : ''}` : 'câmera desconectada';
+  $('rec').style.display = p.gravando_evento ? 'block' : 'none';
+}
+async function atualizarSistema(){
+  if (!est.pi) return;
+  const s = await api('/pi/api/sistema');
+  if (s.ram_total_mb){ $('m-ram').innerHTML = `${s.ram_livre_mb}<small>/ ${s.ram_total_mb} MB</small>`; $('b-ram').style.width = (100 - s.ram_livre_mb / s.ram_total_mb * 100) + '%'; }
+  if (s.disco_total_gb){ $('m-disco').innerHTML = `${s.disco_livre_gb}<small>GB livres</small>`; $('b-disco').style.width = (100 - s.disco_livre_gb / s.disco_total_gb * 100) + '%'; }
+  if (s.temperatura){ $('m-temp').innerHTML = `${s.temperatura}<small>°C</small>`; const b = $('b-temp'); b.style.width = Math.min(100, s.temperatura / 85 * 100) + '%'; b.style.background = s.temperatura > 75 ? 'var(--vermelho)' : s.temperatura > 65 ? 'var(--amarelo)' : 'var(--verde)'; }
+  if (s.energia){ $('m-ener').textContent = s.energia; $('m-ener').style.color = s.energia === 'ok' ? 'var(--verde)' : 'var(--amarelo)'; }
+  $('m-fps').textContent = `${s.lembretes ?? 0} lembretes · ${s.notas ?? 0} notas · ${s.habilidades ?? 0} habilidades`;
+  const lem = (await api('/pi/api/lembretes')).itens || [];
+  lem.length ? $('p-lem').innerHTML = lem.slice(0, 4).map(l => `<div class="item"><span class="tag ${l.tipo}">${l.tipo}</span><div class="txt">${esc(l.texto)}<small>${fmtData(l.quando)}${l.repetir !== 'nao' ? ' · repete' : ''}</small></div></div>`).join('') : vazio($('p-lem'), 'Nada marcado.');
+}
+const fmtData = q => { const d = new Date(q.replace(' ', 'T')); return d.toLocaleDateString('pt-BR', {weekday:'short', day:'2-digit', month:'2-digit'}) + ' ' + q.slice(11, 16); };
+async function alternarVig(){ await api('/pi/api/vigilancia', {ligada: !est.pi?.vigilancia}); atualizar(); }
+async function tirarFoto(){ const r = await api('/pi/api/foto', {}); aviso(r.ok ? 'Foto tirada' : 'Não consegui tirar a foto'); }
+
+// ---------------- vídeos
+let diaAtual = null, videos = [];
+async function carregarDias(){
+  const r = await api('/pi/api/fotos'); const dias = r.dias || [];
+  if (!dias.length){ $('dias').innerHTML = ''; return vazio($('lista-videos'), 'Nenhum vídeo ainda.'); }
+  if (!dias.includes(diaAtual)) diaAtual = dias[0];
+  $('dias').innerHTML = dias.map(d => `<button class="${d === diaAtual ? 'ativo' : ''}" onclick="diaAtual='${d}';carregarDias()">${d.slice(8)}/${d.slice(5, 7)}</button>`).join('');
+  const it = (await api('/pi/api/fotos/' + diaAtual)).itens || [];
+  videos = it.filter(v => v.tipo === 'movimento');
+  if (!videos.length) return vazio($('lista-videos'), 'Nenhum vídeo nesse dia.');
+  $('lista-videos').innerHTML = videos.map((v, i) => `<div class="vid" onclick="abrirVideo(${i})"><span class="n">#${i + 1}</span>
+    <img loading="lazy" src="/pi/fotos/${v.fotos[Math.min(v.fotos.length - 1, Math.floor(v.fotos.length / 3))]}"><button class="btn peq perigo x" onclick="event.stopPropagation();apagarVideo(${i})">apagar</button>
+    <div><span>${v.hora}</span><span class="rot">${Math.round(v.duracao)} s</span></div></div>`).join('');
+}
+let pl = {i: 0, k: 0, imgs: [], fps: 10, timer: null, pausado: false};
+function abrirVideo(i){
+  const v = videos[i]; pl = {i, k: 0, fps: v.fps || 10, pausado: false, imgs: v.fotos.map(p => { const im = new Image(); im.src = '/pi/fotos/' + p; return im; })};
+  $('pl-pos').max = pl.imgs.length - 1; $('player').style.display = 'flex'; $('pl-bt').textContent = 'Pausar';
+  clearInterval(pl.timer); pl.timer = setInterval(passo, 1000 / pl.fps); mostrarQuadro();
+}
+function passo(){ if (pl.pausado) return; const prox = (pl.k + 1) % pl.imgs.length; if (pl.imgs[prox].complete){ pl.k = prox; mostrarQuadro(); } }
+function mostrarQuadro(){ $('pl-img').src = pl.imgs[pl.k].src; $('pl-pos').value = pl.k; $('pl-t').textContent = `${pl.k + 1}/${pl.imgs.length}`; }
+function pular(k){ pl.k = +k; mostrarQuadro(); }
+function tocarPausar(){ pl.pausado = !pl.pausado; $('pl-bt').textContent = pl.pausado ? 'Continuar' : 'Pausar'; }
+function fecharPlayer(){ clearInterval(pl.timer); $('player').style.display = 'none'; }
+async function apagarVideo(i){ const v = videos[i]; if (!confirm(`Apagar o vídeo das ${v.hora}? (vai pra lixeira do Pi)`)) return; await api('/pi/api/videos/apagar', {dia: diaAtual, hora: v.hora}); aviso('Vídeo apagado'); carregarDias(); }
+async function apagarAberto(){ fecharPlayer(); apagarVideo(pl.i); }
+document.addEventListener('keydown', e => { if ($('player').style.display !== 'flex') return; if (e.key === 'Escape') fecharPlayer(); if (e.key === ' ') { e.preventDefault(); tocarPausar(); } if (e.key === 'ArrowRight') abrirVideo(Math.min(videos.length - 1, pl.i + 1)); if (e.key === 'ArrowLeft') abrirVideo(Math.max(0, pl.i - 1)); });
+
+// ---------------- agenda
+async function carregarAgenda(){
+  const [lem, not, lis] = await Promise.all([api('/pi/api/lembretes'), api('/pi/api/notas'), api('/pi/api/listas')]);
+  const L = lem.itens || [];
+  L.length ? $('a-lem').innerHTML = L.map(l => `<div class="item"><span class="tag ${l.tipo}">${l.tipo}</span><div class="txt">${esc(l.texto)}<small>${fmtData(l.quando)}${l.repetir !== 'nao' ? ' · ' + l.repetir.replace('_', ' ') : ''}</small></div><button class="btn peq perigo" onclick="del('/pi/api/lembretes/${l.id}')">apagar</button></div>`).join('') : vazio($('a-lem'), 'Nenhum lembrete.');
+  const N = not.itens || [];
+  N.length ? $('a-not').innerHTML = N.map(n => `<div class="item"><div class="txt">${esc(n.texto)}<small>${n.criado.slice(8, 10)}/${n.criado.slice(5, 7)} ${n.criado.slice(11, 16)}</small></div><button class="btn peq perigo" onclick="del('/pi/api/notas/${n.id}')">apagar</button></div>`).join('') : vazio($('a-not'), 'Nenhuma anotação.');
+  const ls = lis.listas || [];
+  if (!ls.length) return vazio($('a-lis'), 'Nenhuma lista.');
+  let h = '';
+  for (const l of ls){
+    const it = (await api('/pi/api/listas/' + encodeURIComponent(l.lista))).itens || [];
+    h += `<div class="rot" style="margin:10px 0 2px;text-transform:uppercase;letter-spacing:.06em">${esc(l.lista)}</div>` + it.map(i => `<div class="item"><input type="checkbox" ${i.feito ? 'checked' : ''} onchange="api('/pi/api/itens/${i.id}/feito',{feito:this.checked}).then(carregarAgenda)"><div class="txt" style="${i.feito ? 'text-decoration:line-through;color:var(--fraco)' : ''}">${esc(i.texto)}</div><button class="btn peq perigo" onclick="del('/pi/api/itens/${i.id}')">×</button></div>`).join('');
+  }
+  $('a-lis').innerHTML = h;
+}
+async function del(u){ await api(u, undefined, 'DELETE'); carregarAgenda(); }
+async function novoLem(){ const t = $('l-txt').value.trim(), q = $('l-quando').value; if (!t || !q) return aviso('Preencha o texto e a data/hora');
+  await api('/pi/api/lembretes', {texto: t, quando: q.replace('T', ' '), repetir: $('l-rep').value, tipo: $('l-tipo').value}); $('l-txt').value = ''; aviso('Lembrete criado'); carregarAgenda(); }
+async function novaNota(){ const t = $('n-txt').value.trim(); if (!t) return; await api('/pi/api/notas', {texto: t}); $('n-txt').value = ''; carregarAgenda(); }
+async function novoItem(){ const l = $('i-lista').value.trim() || 'compras', t = $('i-txt').value.trim(); if (!t) return; await api('/pi/api/listas/' + encodeURIComponent(l), {itens: t.split(',')}); $('i-txt').value = ''; carregarAgenda(); }
+
+// ---------------- habilidades
+async function carregarHab(){
+  const h = (await api('/pi/api/habilidades')).itens || [];
+  if (!h.length) return vazio($('h-lista'), 'Nenhuma ainda. Fale: "James, aprende a ver o clima da minha cidade".');
+  $('h-lista').innerHTML = h.map(x => `<div class="item"><div class="txt"><b>${esc(x.nome)}</b><small>${esc(x.descricao)} · ativa com: ${esc(x.gatilhos.slice(0, 3).join(', '))}</small></div>
+    <button class="btn peq" onclick="verCodigo('${x.nome}')">código</button><button class="btn peq" onclick="usarHab('${x.nome}')">testar</button><button class="btn peq perigo" onclick="removerHab('${x.nome}')">remover</button></div>`).join('');
+}
+async function verCodigo(n){ const r = await api('/pi/api/habilidades/' + n); $('h-titulo').textContent = n + '.py'; $('h-codigo').textContent = r.codigo || r.erro; }
+async function usarHab(n){ aviso('Rodando ' + n + '...'); const r = await api('/pi/api/habilidades/' + n + '/usar', {pedido: n}); aviso(r.resposta || 'sem resposta'); }
+async function removerHab(n){ if (!confirm('Remover a habilidade ' + n + '?')) return; await api('/pi/api/habilidades/' + n, undefined, 'DELETE'); carregarHab(); }
+
+// ---------------- memória
+async function carregarMemoria(){
+  if (!est.cerebro){ vazio($('m-fatos'), 'Ligue o cérebro (em Sistema) pra ver a memória.'); vazio($('m-diario'), ''); return; }
+  const f = (await api('/cerebro/memoria')).fatos || [];
+  f.length ? $('m-fatos').innerHTML = f.map((x, i) => `<div class="item"><div class="txt">${esc(x)}</div><button class="btn peq perigo" onclick="apagarFato(${i})">esquecer</button></div>`).join('') : vazio($('m-fatos'), 'Ele ainda não sabe nada sobre você. Conte coisas pra ele!');
+  const d = await api('/cerebro/diario'); const D = (d.diario || []).slice().reverse();
+  D.length ? $('m-diario').innerHTML = `<div class="rot" style="margin-bottom:6px">${d.recentes} mensagens recentes guardadas inteiras</div>` + D.map(x => `<div class="item"><span class="tag">${esc(x.data)}</span><div class="txt">${esc(x.resumo)}</div></div>`).join('') : vazio($('m-diario'), `Diário vazio · ${d.recentes || 0} mensagens recentes`);
+}
+async function apagarFato(i){ await api('/cerebro/memoria/' + i, undefined, 'DELETE'); carregarMemoria(); }
+async function novoFato(){ const t = $('f-txt').value.trim(); if (!t) return; await api('/cerebro/memoria', {fato: t}); $('f-txt').value = ''; carregarMemoria(); }
+async function limparDiario(){ if (!confirm('Apagar o diário e a conversa recente? Os fatos continuam.')) return; await api('/cerebro/diario', undefined, 'DELETE'); carregarMemoria(); }
+
+// ---------------- conversar
+function msg(t, c){ const d = document.createElement('div'); d.className = 'msg ' + c; d.textContent = t; $('chat').appendChild(d); $('chat').scrollTop = 1e9; }
+async function enviar(){ const t = $('c-txt').value.trim(); if (!t) return; $('c-txt').value = ''; msg(t, 'eu'); const r = await api('/pi/api/conversar', {texto: t, falar: $('c-alto').checked}); msg(r.resposta || r.erro || '(sem resposta)', 'ele'); }
+async function dizer(){ const t = $('c-dizer').value.trim(); if (!t) return; $('c-dizer').value = ''; await api('/pi/api/dizer', {texto: t}); aviso('Falando...'); }
+
+// ---------------- sistema
+async function carregarSistema(){
+  const c = await api('/g/config'); $('cfg-pi').value = c.pi || ''; $('cfg-auto').checked = c.ligar_cerebro !== false;
+  $('sis-cer').textContent = est.cerebro ? `Ligado · Whisper: ${est.cerebro.whisper} · voz: ${est.cerebro.voz} · IA: ${est.cerebro.llm}` : 'Desligado. Sem ele o James não conversa nem se programa, só faz comandos simples.';
+  carregarLog();
+}
+async function carregarLog(){ const de = $('log-de').value; const r = await api(de === 'pi' ? '/pi/api/logs' : '/g/cerebro/log'); $('logs').textContent = (r.linhas || [r.erro || '(vazio)']).join('\n'); $('logs').scrollTop = 1e9; }
+async function cerebro(a){ const r = await api('/g/cerebro/' + a, {}); aviso(r.msg || r.erro); setTimeout(async () => { await atualizar(); carregarSistema(); }, a === 'ligar' ? 6000 : 1500); }
+async function salvarCfg(){ await api('/g/config', {pi: $('cfg-pi').value, ligar_cerebro: $('cfg-auto').checked}); aviso('Salvo'); atualizar(); }
+async function sair(){ if (!confirm('Fechar o gerenciador? O James e o cérebro continuam funcionando.')) return; await api('/g/sair', {}); document.body.innerHTML = '<div style="margin:auto;color:#8b93ab">Gerenciador fechado. Pode fechar esta janela.</div>'; }
+
+atualizar().then(atualizarSistema); setInterval(atualizar, 2500); setInterval(atualizarSistema, 15000);
+setInterval(() => { if (telaAtual === 'sistema') carregarLog(); }, 5000);
+</script>
+</body>
+</html>

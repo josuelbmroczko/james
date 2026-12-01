@@ -16,3 +16,6 @@ fotos/
 cerebro/historico.json
 cerebro/diario.json
 pi/habilidades/
+gerenciador/gerenciador.json
+gerenciador/.janela/
+*.log

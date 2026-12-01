@@ -296,6 +296,82 @@ def criar_app(cfg, estado, camera, voz, comandos, dados):
         dados.apagar("itens", [i])
         return jsonify(ok=True)
 
+    # ---- sistema e habilidades (usado pelo Gerenciador do PC) ----
+    @app.get("/api/sistema")
+    @protegido
+    def api_sistema():
+        info = {}
+        try:
+            with open("/proc/meminfo") as f:
+                mem = {ln.split(":")[0]: int(ln.split()[1]) // 1024 for ln in f}
+            info["ram_livre_mb"], info["ram_total_mb"] = mem["MemAvailable"], mem["MemTotal"]
+        except OSError:
+            pass
+        try:
+            import shutil as _sh
+            uso = _sh.disk_usage(camera.pasta)
+            info["disco_livre_gb"], info["disco_total_gb"] = round(uso.free / 2**30, 1), round(uso.total / 2**30, 1)
+        except OSError:
+            pass
+        try:
+            with open("/sys/class/thermal/thermal_zone0/temp") as f:
+                info["temperatura"] = round(int(f.read()) / 1000, 1)
+        except OSError:
+            pass
+        try:
+            with open("/proc/loadavg") as f:
+                info["carga"] = float(f.read().split()[0])
+        except OSError:
+            pass
+        try:
+            import subprocess as _sp
+            thr = _sp.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=3).stdout
+            bits = int(thr.strip().split("=")[1], 16)
+            info["energia"] = "freando agora" if bits & 0x5 else "teve queda desde que ligou" if bits & 0x50000 else "ok"
+        except Exception:  # noqa: BLE001
+            pass
+        info.update(dados.resumo())
+        info["habilidades"] = len(comandos.acoes.habilidades.lista) if comandos.acoes.habilidades else 0
+        return jsonify(info)
+
+    @app.get("/api/habilidades")
+    @protegido
+    def api_habilidades():
+        h = comandos.acoes.habilidades
+        if not h:
+            return jsonify(itens=[])
+        return jsonify(itens=[{"nome": n, "descricao": m["DESCRICAO"], "gatilhos": m["GATILHOS"]}
+                              for n, m in h.lista.items()])
+
+    @app.get("/api/habilidades/<nome>")
+    @protegido
+    def api_habilidade_codigo(nome):
+        cod = comandos.acoes.habilidades.codigo(nome) if comandos.acoes.habilidades else None
+        return jsonify(codigo=cod) if cod else (jsonify(erro="não existe"), 404)
+
+    @app.delete("/api/habilidades/<nome>")
+    @protegido
+    def api_habilidade_remover(nome):
+        ok = comandos.acoes.habilidades.remover(nome) if comandos.acoes.habilidades else False
+        return jsonify(ok=ok)
+
+    @app.post("/api/habilidades/<nome>/usar")
+    @protegido
+    def api_habilidade_usar(nome):
+        r = comandos.acoes.a_usar_habilidade(nome, (request.get_json(silent=True) or {}).get("pedido", ""))
+        return jsonify(resposta=r)
+
+    @app.get("/api/logs")
+    @protegido
+    def api_logs():
+        try:
+            import subprocess as _sp
+            out = _sp.run(["journalctl", "-u", "james", "-n", "150", "--no-pager", "-o", "cat"],
+                          capture_output=True, text=True, timeout=5).stdout
+        except Exception as e:  # noqa: BLE001
+            out = f"(sem acesso aos logs: {e})"
+        return jsonify(linhas=[ln for ln in out.splitlines() if ln.strip()][-150:])
+
     @app.post("/api/videos/apagar")
     @protegido
     def api_apagar_video():
