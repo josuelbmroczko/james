@@ -88,6 +88,15 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
         if re.match(r"^(nao|cancela|deixa|esquece|joga fora|nem|negativo)\b", n):
             return [("confirmar", {"sim": False})]
 
+    # --- cozinha ---
+    if re.search(r"\b(liguei|acendi|ascendi|vou ligar|to ligando|estou ligando) o fogao\b|\b(to|estou) cozinhando\b", n):
+        return [("fogao", {"ligado": True})]
+    if re.search(r"\b(desliguei|apaguei|ja desliguei|ja apaguei) o fogao\b|\bfogao (ta |esta )?desligado\b", n):
+        return [("fogao", {"ligado": False})]
+    if re.search(r"\b(o fogao (ta|esta) (ligado|aceso)|esqueci o fogao|a geladeira (ta|esta) aberta|"
+                 r"como (ta|esta) a cozinha)\b", n):
+        return [("cozinha_status", {})]
+
     # --- habilidades: ele se programa ---
     m = re.search(r"\b(?:aprende|aprenda|aprender) (?:a |como )?(.{6,})$|"
                   r"\b(?:cria|crie|criar|faz|faca|programa|programe) (?:uma |um )?(?:nova )?(?:habilidade|funcao|funcionalidade|comando)"

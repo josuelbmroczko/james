@@ -91,6 +91,7 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
   <nav id="menu">
     <button data-t="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</button>
     <button data-t="videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>Vídeos</button>
+    <button data-t="cozinha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg>Cozinha</button>
     <button data-t="agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Agenda e listas</button>
     <button data-t="habilidades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Habilidades</button>
     <button data-t="memoria"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/></svg>Memória</button>
@@ -140,6 +141,58 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
   <h1>Vídeos de movimento</h1><p class="sub">Tudo que a câmera gravou. Clique pra assistir; apagar manda pra lixeira do Pi (7 dias).</p>
   <div class="dias" id="dias"></div>
   <div class="videos" id="lista-videos"></div>
+</section>
+
+<!-- ======================= COZINHA ======================= -->
+<section class="tela" id="t-cozinha">
+  <h1>Vigia da cozinha</h1><p class="sub">Marque na imagem onde ficam a geladeira, o fogão e (se aparecer) a porta. Depois calibre com tudo fechado e desligado.</p>
+  <div class="grade g2">
+    <div class="card"><h2>Áreas<span class="acoes"><button class="btn peq" onclick="carregarFoto()">atualizar imagem</button></span></h2>
+      <div class="linha" style="margin-bottom:10px">
+        <span class="rot">Desenhar:</span>
+        <label class="linha" style="gap:5px"><input type="radio" name="zona" value="geladeira" checked> <b style="color:#4aa3ff">geladeira</b></label>
+        <label class="linha" style="gap:5px"><input type="radio" name="zona" value="fogao"> <b style="color:#ff8a3d">fogão</b></label>
+        <label class="linha" style="gap:5px"><input type="radio" name="zona" value="saida"> <b style="color:#3ddc8f">porta/saída</b> <span class="rot">(opcional)</span></label>
+      </div>
+      <div style="position:relative;border-radius:12px;overflow:hidden;background:#000;cursor:crosshair;user-select:none" id="z-area">
+        <img id="z-foto" style="width:100%;display:block" alt="" draggable="false">
+        <canvas id="z-canvas" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
+      </div>
+      <div class="rot" style="margin:8px 0">Clique e arraste sobre a imagem pra desenhar a área escolhida.</div>
+      <div class="linha"><button class="btn pri" onclick="salvarZonas()">Salvar áreas</button><button class="btn perigo" onclick="limparZona()">apagar área selecionada</button></div>
+      <h2 style="margin-top:18px">Calibrar</h2>
+      <div class="linha"><button class="btn" onclick="calibrar('geladeira')">A geladeira está FECHADA agora</button><button class="btn" onclick="calibrar('fogao')">O fogão está DESLIGADO agora</button></div>
+      <div class="rot" style="margin-top:6px">Clique com a cena normal (sem ninguém na frente). O James compara com essa foto.</div>
+    </div>
+    <div class="grade" style="align-content:start">
+      <div class="card"><h2>Agora</h2>
+        <div class="linha" style="gap:22px">
+          <div><div class="rot">Geladeira</div><div class="num" id="cz-gel" style="font-size:18px">—</div></div>
+          <div><div class="rot">Fogão</div><div class="num" id="cz-fog" style="font-size:18px">—</div></div>
+          <div><div class="rot">Sem movimento</div><div class="num" id="cz-mov" style="font-size:18px">—</div></div>
+        </div>
+        <div class="rot" id="cz-med" style="margin-top:8px"></div>
+        <div class="linha" style="margin-top:12px"><span class="rot">Fogão por voz/manual:</span><button class="btn peq" onclick="fogao(true)">liguei</button><button class="btn peq" onclick="fogao(false)">desliguei</button><button class="btn peq" onclick="fogao(null)">automático (câmera)</button></div>
+      </div>
+      <div class="card"><h2>Quando avisar</h2>
+        <div class="grade" style="grid-template-columns:1fr auto;gap:8px;align-items:center">
+          <span>Geladeira aberta por mais de (min)</span><input type="text" id="cfg-gel" style="width:70px">
+          <span>Fogão ligado por mais de (min)</span><input type="text" id="cfg-fog" style="width:70px">
+          <span>Fogão ligado e ninguém na cozinha por (min)</span><input type="text" id="cfg-sem" style="width:70px">
+          <span>Repetir aviso a cada (min)</span><input type="text" id="cfg-rep" style="width:70px">
+          <span class="rot">Sensibilidade geladeira (menor = mais sensível)</span><input type="text" id="cfg-gl" style="width:70px">
+          <span class="rot">Sensibilidade chama do fogão</span><input type="text" id="cfg-fl" style="width:70px">
+        </div>
+        <div class="linha" style="margin-top:10px"><label class="linha" style="gap:6px"><input type="checkbox" id="cfg-ativo"> vigia da cozinha ligado</label><button class="btn pri" style="margin-left:auto" onclick="salvarCozinha()">Salvar</button></div>
+      </div>
+      <div class="card"><h2>Latidos</h2>
+        <div class="linha"><label class="linha" style="gap:6px"><input type="checkbox" id="cfg-lat" onchange="salvarCozinha()"> responder quando ouvir latido</label></div>
+        <div class="rot" id="cz-som" style="margin:8px 0">—</div>
+        <div class="linha"><input type="file" id="som-arq" accept=".wav,.mp3" style="flex:1"><button class="btn" onclick="enviarSom()">Usar este som</button></div>
+        <div class="linha" style="margin-top:8px"><button class="btn" onclick="api('/pi/api/sons/latido/testar',{}).then(()=>aviso('Tocando...'))">Testar</button><button class="btn perigo" onclick="api('/pi/api/sons/latido',undefined,'DELETE').then(carregarCozinha)">Voltar pra voz do James</button></div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <!-- ======================= AGENDA ======================= -->
@@ -231,7 +284,7 @@ function ir(t){
   telaAtual = t;
   document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t));
   document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
-  ({videos: carregarDias, agenda: carregarAgenda, habilidades: carregarHab, memoria: carregarMemoria, sistema: carregarSistema})[t]?.();
+  ({videos: carregarDias, cozinha: () => { carregarFoto(); carregarCozinha(true); }, agenda: carregarAgenda, habilidades: carregarHab, memoria: carregarMemoria, sistema: carregarSistema})[t]?.();
   $('aovivo').src = t === 'painel' && est.pi ? '/pi/stream' : '';
 }
 document.querySelectorAll('#menu button').forEach(b => b.onclick = () => ir(b.dataset.t));
@@ -298,6 +351,62 @@ function fecharPlayer(){ clearInterval(pl.timer); $('player').style.display = 'n
 async function apagarVideo(i){ const v = videos[i]; if (!confirm(`Apagar o vídeo das ${v.hora}? (vai pra lixeira do Pi)`)) return; await api('/pi/api/videos/apagar', {dia: diaAtual, hora: v.hora}); aviso('Vídeo apagado'); carregarDias(); }
 async function apagarAberto(){ fecharPlayer(); apagarVideo(pl.i); }
 document.addEventListener('keydown', e => { if ($('player').style.display !== 'flex') return; if (e.key === 'Escape') fecharPlayer(); if (e.key === ' ') { e.preventDefault(); tocarPausar(); } if (e.key === 'ArrowRight') abrirVideo(Math.min(videos.length - 1, pl.i + 1)); if (e.key === 'ArrowLeft') abrirVideo(Math.max(0, pl.i - 1)); });
+
+// ---------------- cozinha
+const CORES_Z = {geladeira: '#4aa3ff', fogao: '#ff8a3d', saida: '#3ddc8f'};
+const NOMES_Z = {geladeira: 'geladeira', fogao: 'fogão', saida: 'saída'};
+let zonas = {}, desenho = null;
+const zonaSel = () => document.querySelector('input[name=zona]:checked').value;
+function carregarFoto(){ $('z-foto').src = '/pi/foto.jpg?t=' + Date.now(); }
+$('z-foto').onload = desenharZonas;
+function desenharZonas(){
+  const cv = $('z-canvas'), r = cv.getBoundingClientRect(); cv.width = r.width; cv.height = r.height;
+  const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+  const todas = {...zonas}; if (desenho) todas[zonaSel()] = desenho.ret;
+  for (const [n, z] of Object.entries(todas)){
+    if (!z) continue; const [x, y, w, h] = [z[0] * cv.width, z[1] * cv.height, z[2] * cv.width, z[3] * cv.height];
+    g.fillStyle = CORES_Z[n] + '33'; g.fillRect(x, y, w, h); g.strokeStyle = CORES_Z[n]; g.lineWidth = 2; g.strokeRect(x, y, w, h);
+    g.fillStyle = CORES_Z[n]; g.font = 'bold 13px Segoe UI'; g.fillText(NOMES_Z[n], x + 6, y + 17);
+  }
+}
+window.addEventListener('resize', desenharZonas);
+(() => {
+  const area = $('z-area'), pos = e => { const r = area.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  area.addEventListener('mousedown', e => { const p = pos(e); desenho = {ini: p, ret: [p[0], p[1], 0, 0]}; e.preventDefault(); });
+  window.addEventListener('mousemove', e => { if (!desenho) return; const [a, b] = desenho.ini, [c, d] = pos(e); desenho.ret = [Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b)]; desenharZonas(); });
+  window.addEventListener('mouseup', () => { if (!desenho) return; if (desenho.ret[2] > 0.02 && desenho.ret[3] > 0.02) zonas[zonaSel()] = desenho.ret.map(v => +v.toFixed(4)); desenho = null; desenharZonas(); });
+})();
+function limparZona(){ delete zonas[zonaSel()]; desenharZonas(); }
+async function salvarZonas(){ await api('/pi/api/cozinha/zonas', {zonas}); aviso('Áreas salvas. Agora calibre.'); carregarCozinha(true); }
+async function calibrar(z){ if (!zonas[z]) return aviso('Desenhe e salve a área de ' + NOMES_Z[z] + ' primeiro'); const r = await api('/pi/api/cozinha/calibrar', {zona: z}); aviso(r.ok ? 'Calibrado: ' + NOMES_Z[z] : 'Não consegui calibrar (salvou as áreas?)'); carregarCozinha(); }
+async function fogao(v){ await api('/pi/api/cozinha/fogao', {ligado: v}); carregarCozinha(); }
+async function carregarCozinha(tudo){
+  const c = await api('/pi/api/cozinha'); if (!c || !c.config) return;
+  if (tudo){ zonas = c.zonas || {}; desenharZonas();
+    $('cfg-gel').value = c.config.geladeira_min; $('cfg-fog').value = c.config.fogao_max_min; $('cfg-sem').value = c.config.sem_ninguem_min;
+    $('cfg-rep').value = c.config.repetir_min; $('cfg-gl').value = c.config.geladeira_limiar; $('cfg-fl').value = c.config.fogao_limiar;
+    $('cfg-ativo').checked = c.ativo; $('cfg-lat').checked = c.config.latido_ativo; }
+  const cor = (el, ruim) => el.style.color = ruim ? 'var(--amarelo)' : 'var(--tx)';
+  $('cz-gel').textContent = c.geladeira; cor($('cz-gel'), c.geladeira.startsWith('aberta'));
+  $('cz-fog').textContent = c.fogao + (c.fogao_por_voz ? ' (voz)' : ''); cor($('cz-fog'), c.fogao.startsWith('ligado'));
+  $('cz-mov').textContent = c.sem_movimento_s < 60 ? c.sem_movimento_s + ' s' : Math.floor(c.sem_movimento_s / 60) + ' min';
+  const m = c.medidas || {}; $('cz-med').textContent = `calibrado: ${c.calibrado.map(z => NOMES_Z[z]).join(', ') || 'nada ainda'}` +
+    (m.geladeira_dif !== undefined ? ` · diferença da geladeira: ${m.geladeira_dif} (limite ${c.config.geladeira_limiar})` : '') +
+    (m.fogao_chama !== undefined ? ` · chama: ${(m.fogao_chama * 100).toFixed(1)}%` : '');
+  $('cz-som').textContent = c.som_latido ? 'Som atual: ' + c.som_latido : 'Sem arquivo: o James dá a bronca com a própria voz ("Fica quieto! Xiiiu!").';
+}
+async function salvarCozinha(){
+  await api('/pi/api/cozinha/config', {geladeira_min: $('cfg-gel').value, fogao_max_min: $('cfg-fog').value, sem_ninguem_min: $('cfg-sem').value,
+    repetir_min: $('cfg-rep').value, geladeira_limiar: $('cfg-gl').value, fogao_limiar: $('cfg-fl').value, ativo: $('cfg-ativo').checked, latido_ativo: $('cfg-lat').checked});
+  aviso('Configuração da cozinha salva'); carregarCozinha(true);
+}
+async function enviarSom(){
+  const f = $('som-arq').files[0]; if (!f) return aviso('Escolha um arquivo .wav ou .mp3');
+  const fd = new FormData(); fd.append('arquivo', f);
+  const r = await fetch('/pi/api/sons/latido', {method: 'POST', body: fd}).then(r => r.json()).catch(() => ({erro: 'falhou'}));
+  aviso(r.ok ? 'Som salvo no James' : (r.erro || 'falhou')); carregarCozinha();
+}
+setInterval(() => { if (telaAtual === 'cozinha') carregarCozinha(); }, 3000);
 
 // ---------------- agenda
 async function carregarAgenda(){

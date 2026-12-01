@@ -141,6 +141,12 @@ class Ouvido:
                                              vad_filter=True,
                                              initial_prompt="Conversa com o James, assistente de casa.")
             texto = " ".join(s.text.strip() for s in segs).strip()
+            if not texto and len(audio) < 16000 * 5:
+                # o filtro de voz descarta latido (não é fala): sons curtos ganham uma 2ª leitura sem ele
+                segs, _ = self.modelo.transcribe(audio, language="pt", beam_size=1, vad_filter=False)
+                bruto = " ".join(s.text.strip() for s in segs).strip()
+                if re.search(r"\b(a+u+|au ?au|latid|latindo|cachorro|woof)", bruto.lower()):
+                    texto = bruto
         if any(a in texto.lower() for a in ALUCINACOES):
             return ""
         return texto
@@ -252,6 +258,9 @@ FERRAMENTAS = [
     _f("editar_habilidade", "Muda ou conserta uma habilidade existente.", {"nome": _S, "mudanca": _S}, ["nome"]),
     _f("remover_habilidade", "Remove uma habilidade criada.", {"nome": _S}, ["nome"]),
     _f("ver_codigo", "Mostra no monitor o código de uma habilidade.", {"nome": _S}, ["nome"]),
+    _f("fogao", "O dono avisa que ligou ou desligou o fogão (o James vigia o tempo e se ele sair da cozinha).",
+       {"ligado": {"type": "boolean"}}, ["ligado"]),
+    _f("cozinha_status", "Diz se a geladeira está aberta e se o fogão está ligado (câmera da cozinha)."),
 ]
 NOMES_FERRAMENTAS = {f["function"]["name"] for f in FERRAMENTAS}
 

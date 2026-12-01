@@ -572,6 +572,27 @@ class Acoes:
         self._mostrar_lista(f"Código: {n}.py", linhas, "codigo", list(range(len(linhas))))
         return f"Tá na tela, {plural(len(linhas), 'linha', 'linhas')} de puro gênio. Diz próximo pra rolar."
 
+    # ================================================================ cozinha
+    def a_fogao(self, ligado=True):
+        cz = getattr(self, "cozinha", None)
+        if not cz:
+            return "O vigia da cozinha não está ligado."
+        ligado = ligado not in (False, "false", "nao", "não", 0, "0")
+        cz.marcar_fogao(ligado)
+        if ligado:
+            return (f"Beleza, fogão ligado. Te aviso se passar de {int(cz.conf['fogao_max_min'])} minutos "
+                    "ou se você sumir da cozinha.")
+        return "Fogão desligado. Menos uma chance de você incendiar a casa."
+
+    def a_cozinha_status(self):
+        cz = getattr(self, "cozinha", None)
+        if not cz:
+            return "O vigia da cozinha não está ligado."
+        r = cz.resumo()
+        if not r["zonas"]:
+            return "Eu ainda não sei onde ficam a geladeira e o fogão. Marca as áreas no Gerenciador do James, na aba Cozinha."
+        return f"Geladeira {r['geladeira']}. Fogão {r['fogao']}."
+
     def a_mostrar(self, o_que="status"):
         return {"lembretes": self.a_listar_lembretes, "alarmes": lambda: self.a_listar_lembretes(tipo="alarme"),
                 "notas": self.a_ler_notas, "anotacoes": self.a_ler_notas, "listas": self.a_listas,

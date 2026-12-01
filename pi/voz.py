@@ -71,6 +71,7 @@ class Voz(threading.Thread):
         self.estado = estado
         self.cerebro = cerebro
         self.comandos = None  # definido em james.py
+        self.cozinha = None   # definido em james.py
         self.fila = queue.Queue(maxsize=600)
         self.mudo = threading.Event()
         self.lock_fala = threading.Lock()
@@ -337,6 +338,12 @@ class Voz(threading.Thread):
         texto = (texto or "").strip()
         if not texto:
             return
+        if self.cozinha:
+            from cozinha import eh_latido
+            if eh_latido(texto):
+                log.info("escutei latido: %r", texto)
+                self.cozinha.latido()
+                return
         chamou, pedido = self._separar_pedido(texto)
         log.info("escutei (%s, %.1fs): %r%s", onde, time.time() - t0, texto,
                  "  -> PARA O JAMES" if (chamou or em_conversa) else "")

@@ -9,7 +9,7 @@ echo "==> Instalando James em $DIR (usuário $USUARIO)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   python3-opencv python3-flask python3-pygame python3-numpy python3-requests \
-  python3-venv python3-pip libportaudio2 alsa-utils espeak-ng unzip wget parted v4l-utils
+  python3-venv python3-pip libportaudio2 alsa-utils espeak-ng unzip wget parted v4l-utils mpg123
 
 echo "==> Ambiente Python"
 python3 -m venv --system-site-packages "$DIR/.venv"

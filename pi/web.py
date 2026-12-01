@@ -132,7 +132,7 @@ $('ao-vivo').src='/stream';atualizar();carregarDias();setInterval(atualizar,2000
 </script></body></html>"""
 
 
-def criar_app(cfg, estado, camera, voz, comandos, dados):
+def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None):
     app = Flask(__name__)
     senha = cfg.get("senha_web") or ""
 
@@ -360,6 +360,86 @@ def criar_app(cfg, estado, camera, voz, comandos, dados):
     def api_habilidade_usar(nome):
         r = comandos.acoes.a_usar_habilidade(nome, (request.get_json(silent=True) or {}).get("pedido", ""))
         return jsonify(resposta=r)
+
+    # ---- cozinha ----
+    @app.get("/api/cozinha")
+    @protegido
+    def api_cozinha():
+        return jsonify(cozinha.resumo() if cozinha else {})
+
+    @app.post("/api/cozinha/zonas")
+    @protegido
+    def api_cozinha_zonas():
+        cozinha.definir_zonas((request.get_json(silent=True) or {}).get("zonas"))
+        return jsonify(cozinha.resumo())
+
+    @app.post("/api/cozinha/calibrar")
+    @protegido
+    def api_cozinha_calibrar():
+        zona = (request.get_json(silent=True) or {}).get("zona")
+        return jsonify(ok=cozinha.calibrar(zona), cozinha=cozinha.resumo())
+
+    @app.post("/api/cozinha/config")
+    @protegido
+    def api_cozinha_config():
+        d = request.get_json(silent=True) or {}
+        for k in ("geladeira_min", "fogao_max_min", "sem_ninguem_min", "repetir_min", "geladeira_limiar", "fogao_limiar"):
+            if k in d:
+                try:
+                    cozinha.conf[k] = max(0.0, float(d[k]))
+                except (TypeError, ValueError):
+                    pass
+        for k in ("ativo", "latido_ativo"):
+            if k in d:
+                cozinha.conf[k] = bool(d[k])
+        cozinha.salvar()
+        return jsonify(cozinha.resumo())
+
+    @app.post("/api/cozinha/fogao")
+    @protegido
+    def api_cozinha_fogao():
+        v = (request.get_json(silent=True) or {}).get("ligado")
+        cozinha.marcar_fogao(None if v is None else bool(v))
+        return jsonify(cozinha.resumo())
+
+    @app.post("/api/sons/latido")
+    @protegido
+    def api_som_latido():
+        f = request.files.get("arquivo")
+        if not f or not f.filename:
+            return jsonify(erro="mande um arquivo"), 400
+        ext = f.filename.rsplit(".", 1)[-1].lower()
+        if ext not in ("wav", "mp3"):
+            return jsonify(erro="use .wav ou .mp3"), 400
+        dados_som = f.read(6 * 2**20 + 1)
+        if len(dados_som) > 6 * 2**20:
+            return jsonify(erro="arquivo maior que 6 MB"), 400
+        from cozinha import PASTA_SONS
+        for velho in ("latido.wav", "latido.mp3"):
+            try:
+                os.remove(os.path.join(PASTA_SONS, velho))
+            except OSError:
+                pass
+        with open(os.path.join(PASTA_SONS, f"latido.{ext}"), "wb") as out:
+            out.write(dados_som)
+        return jsonify(ok=True, som=f"latido.{ext}")
+
+    @app.delete("/api/sons/latido")
+    @protegido
+    def api_som_latido_apagar():
+        from cozinha import PASTA_SONS
+        for velho in ("latido.wav", "latido.mp3"):
+            try:
+                os.remove(os.path.join(PASTA_SONS, velho))
+            except OSError:
+                pass
+        return jsonify(ok=True)
+
+    @app.post("/api/sons/latido/testar")
+    @protegido
+    def api_som_latido_testar():
+        threading.Thread(target=cozinha.latido, kwargs={"forcar": True}, daemon=True).start()
+        return jsonify(ok=True)
 
     @app.get("/api/logs")
     @protegido

@@ -19,3 +19,6 @@ pi/habilidades/
 gerenciador/gerenciador.json
 gerenciador/.janela/
 *.log
+pi/cozinha.json
+pi/cozinha_ref_*.npy
+pi/sons/
