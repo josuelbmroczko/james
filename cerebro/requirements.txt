@@ -1,0 +1,7 @@
+flask
+requests
+numpy
+faster-whisper
+piper-tts
+nvidia-cublas-cu12
+nvidia-cudnn-cu12

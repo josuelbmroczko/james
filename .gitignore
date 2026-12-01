@@ -1,0 +1,15 @@
+# ambientes e cache
+.venv/
+__pycache__/
+*.pyc
+
+# arquivos grandes baixados na instalação (instalar_cerebro.bat / instalar.sh baixam de novo)
+cerebro/vozes/
+pi/modelos/
+
+# dados pessoais — nunca sobem pro GitHub
+cerebro/memoria.json
+pi/dados.db
+pi/config.json
+*.wav
+fotos/

@@ -1,0 +1,457 @@
+"""Ações que o James executa DE VERDADE no Pi. Cada ação devolve o texto que
+ele fala, sempre baseado no que realmente aconteceu.
+
+Telas: algumas ações mostram uma lista numerada (ou um vídeo) no monitor.
+"abre o 3", "apaga o 2", "próximo"... valem para a última lista mostrada.
+"""
+import datetime
+import logging
+import os
+import shutil
+import time
+
+from dados import FMT, agora, nome_lista
+
+log = logging.getLogger("acoes")
+
+POR_PAGINA = 8
+TEMPO_TELA = 120  # segundos que uma lista fica no monitor sem ninguém mexer
+DIAS = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+         "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+
+def falar_hora(dt):
+    h, m = dt.hour, dt.minute
+    base = "meia-noite" if h == 0 else "meio-dia" if h == 12 else ("uma" if h in (1, 13) else str(h))
+    if base in ("meia-noite", "meio-dia"):
+        return base if m == 0 else f"{base} e {m}"
+    return f"{base} hora{'s' if base != 'uma' else ''}" if m == 0 else f"{base} e {m:d}"
+
+
+def falar_quando(dt):
+    hoje = agora().date()
+    if dt.date() == hoje:
+        dia = "hoje"
+    elif dt.date() == hoje + datetime.timedelta(days=1):
+        dia = "amanhã"
+    elif (dt.date() - hoje).days < 7:
+        dia = DIAS[dt.weekday()]
+    else:
+        dia = f"dia {dt.day} de {MESES[dt.month - 1]}"
+    return f"{dia} às {falar_hora(dt)}"
+
+
+def plural(n, um, varios):
+    return f"{n} {um if n == 1 else varios}"
+
+
+class Acoes:
+    def __init__(self, cfg, estado, dados, camera, agenda, salvar_vigilancia):
+        self.cfg = cfg
+        self.estado = estado
+        self.dados = dados
+        self.camera = camera
+        self.agenda = agenda
+        self.salvar_vigilancia = salvar_vigilancia
+        self.ctx = None           # última lista numerada mostrada
+        self.lixeira_videos = []  # [(origem, destino)] para desfazer
+        self.ultimo_apagado = None  # "videos" | "dados"
+        self.lixeira = os.path.join(cfg["pasta_fotos"], ".lixeira")
+
+    # ================================================================ util
+    def executar(self, nome, args=None):
+        args = {k: v for k, v in (args or {}).items() if v not in (None, "")}
+        f = getattr(self, "a_" + nome, None)
+        if not f:
+            log.warning("ação desconhecida: %s %s", nome, args)
+            return None
+        log.info("ação: %s %s", nome, args)
+        try:
+            return f(**args)
+        except TypeError as e:
+            log.warning("argumentos errados para %s: %s (%s)", nome, args, e)
+            return "Não entendi direito os detalhes desse pedido."
+        except Exception as e:  # noqa: BLE001
+            log.exception("erro na ação %s", nome)
+            return f"Tive um erro ao fazer isso: {e}"
+
+    def _mostrar_lista(self, titulo, linhas, fonte, ids, pagina=0, extra=None):
+        self.ctx = {"titulo": titulo, "linhas": linhas, "fonte": fonte, "ids": ids,
+                    "pagina": pagina, "extra": extra or {}, "quando": time.time()}
+        self._atualizar_tela()
+
+    def _atualizar_tela(self):
+        c = self.ctx
+        ini = c["pagina"] * POR_PAGINA
+        self.estado.set(tela={"tipo": "lista", "titulo": c["titulo"], "inicio": ini,
+                              "linhas": c["linhas"][ini:ini + POR_PAGINA], "total": len(c["linhas"]),
+                              "paginas": max(1, -(-len(c["linhas"]) // POR_PAGINA)), "pagina": c["pagina"]},
+                        tela_ate=time.time() + TEMPO_TELA)
+
+    def _ctx_valido(self):
+        return self.ctx if self.ctx and time.time() - self.ctx["quando"] < 600 else None
+
+    @staticmethod
+    def _num(numero):
+        try:
+            return int(numero)
+        except (TypeError, ValueError):
+            return None
+
+    def _resolver_quando(self, minutos=None, hora=None, quando=None, segundos=None):
+        if segundos is not None or minutos is not None:
+            return agora() + datetime.timedelta(minutes=float(minutos or 0), seconds=float(segundos or 0))
+        if quando:
+            for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+                try:
+                    return datetime.datetime.strptime(str(quando)[:19], fmt)
+                except ValueError:
+                    continue
+        if hora:
+            h, _, m = str(hora).replace("h", ":").partition(":")
+            alvo = agora().replace(hour=int(h) % 24, minute=int(m or 0), second=0)
+            if alvo <= agora():
+                alvo += datetime.timedelta(days=1)
+            return alvo
+        return None
+
+    # ================================================================ básico
+    def a_horas(self):
+        return f"São {falar_hora(agora())}."
+
+    def a_data(self):
+        a = agora()
+        return f"Hoje é {DIAS[a.weekday()]}-feira, {a.day} de {MESES[a.month - 1]}.".replace(
+            "sábado-feira", "sábado").replace("domingo-feira", "domingo")
+
+    def a_foto(self):
+        return "Pronto, tirei uma foto." if self.camera.tirar_foto() else "Não consegui acessar a câmera."
+
+    def a_vigilancia(self, ligar=True):
+        ligar = ligar not in (False, "false", "nao", "não", 0, "0")
+        self.estado.set(vigilancia=ligar)
+        self.salvar_vigilancia(ligar)
+        return "Vigilância ligada. Vou gravar qualquer movimento." if ligar else "Vigilância desligada."
+
+    def a_fechar(self):
+        self.estado.set(tela=None)
+        return "Ok."
+
+    # ================================================================ alarmes e lembretes
+    def a_alarme(self, minutos=None, hora=None, quando=None, segundos=None, texto=None):
+        q = self._resolver_quando(minutos, hora, quando, segundos)
+        if not q:
+            return "Pra quando é o alarme?"
+        if q <= agora():
+            q += datetime.timedelta(days=1)
+        self.dados.criar_lembrete(texto or "alarme", q, tipo="alarme")
+        falta = (q - agora()).total_seconds()
+        if falta < 3600:
+            m = max(1, round(falta / 60))
+            return f"Alarme marcado para daqui a {plural(m, 'minuto', 'minutos')}, às {falar_hora(q)}."
+        return f"Alarme marcado para {falar_quando(q)}."
+
+    def a_lembrete(self, texto, minutos=None, hora=None, quando=None, repetir="nao", tipo="lembrete"):
+        q = self._resolver_quando(minutos, hora, quando)
+        if not q:
+            return f"Quando eu devo te lembrar de {texto}?"
+        repetir = repetir if repetir in ("nao", "diario", "semanal", "dias_uteis") else "nao"
+        tipo = "cuidado" if tipo == "cuidado" else "lembrete"
+        if q <= agora():  # horário que já passou: a próxima vez é amanhã (ou a próxima repetição)
+            from dados import proxima_vez
+            q = proxima_vez({"quando": q.strftime(FMT), "repetir": repetir if repetir != "nao" else "diario"})
+        self.dados.criar_lembrete(texto, q, repetir, tipo)
+        rep = {"diario": ", todos os dias", "semanal": ", toda semana", "dias_uteis": ", de segunda a sexta"}.get(repetir, "")
+        return f"Combinado. Vou te lembrar de {texto} {falar_quando(q)}{rep}."
+
+    def a_listar_lembretes(self, periodo="todos", tipo=None):
+        ate = None
+        if periodo == "hoje":
+            ate = agora().replace(hour=23, minute=59, second=59)
+        elif periodo == "amanha":
+            ate = (agora() + datetime.timedelta(days=1)).replace(hour=23, minute=59, second=59)
+        lems = self.dados.lembretes(ate=ate, tipo=tipo)
+        if not lems:
+            return "Você não tem nenhum lembrete." if periodo == "todos" else f"Nada marcado para {periodo.replace('amanha', 'amanhã')}."
+        linhas = []
+        for l_ in lems:
+            q = datetime.datetime.strptime(l_["quando"], FMT)
+            icone = {"alarme": "[alarme]", "cuidado": "[cuidado]"}.get(l_["tipo"], "-")
+            rep = {"diario": " (todo dia)", "semanal": " (semanal)", "dias_uteis": " (dias úteis)"}.get(l_["repetir"], "")
+            linhas.append(f"{icone} {q:%d/%m %H:%M} - {l_['texto']}{rep}")
+        self._mostrar_lista("Lembretes e alarmes", linhas, "lembretes", [l_["id"] for l_ in lems])
+        primeiros = "; ".join(f"{l_['texto']} {falar_quando(datetime.datetime.strptime(l_['quando'], FMT))}"
+                              for l_ in lems[:3])
+        return f"Você tem {plural(len(lems), 'lembrete', 'lembretes')}. {primeiros}."
+
+    def a_parar_alarme(self):
+        return "Alarme desligado." if self.agenda.parar() else "Não tem nenhum alarme tocando."
+
+    def a_soneca(self, minutos=5):
+        m = self._num(minutos) or 5
+        return f"Tá bom, toco de novo daqui a {m} minutos." if self.agenda.soneca(m) else "Não tem alarme pra adiar."
+
+    # ================================================================ notas
+    def a_anotar(self, texto):
+        self.dados.anotar(texto)
+        return "Anotado."
+
+    def a_ler_notas(self):
+        notas = self.dados.notas()
+        if not notas:
+            return "Você não tem nenhuma anotação."
+        self._mostrar_lista("Anotações", [n["texto"] for n in notas], "notas", [n["id"] for n in notas])
+        ultimas = ". ".join(n["texto"] for n in notas[-3:])
+        return f"Você tem {plural(len(notas), 'anotação', 'anotações')}. As últimas: {ultimas}."
+
+    # ================================================================ listas
+    def a_lista_adicionar(self, lista, itens):
+        if isinstance(itens, str):
+            itens = [i for i in itens.replace(" e ", ",").split(",")]
+        itens = [i.strip() for i in itens if i and i.strip()]
+        if not itens:
+            return "O que eu coloco na lista?"
+        nome = self.dados.adicionar_itens(lista, itens)
+        return f"Coloquei {', '.join(itens)} na lista de {nome}."
+
+    def a_lista_ler(self, lista):
+        nome = nome_lista(lista)
+        itens = self.dados.itens(nome)
+        if not itens:
+            return f"A lista de {nome} está vazia."
+        linhas = [("[feito] " if i["feito"] else "") + i["texto"] for i in itens]
+        self._mostrar_lista(f"Lista de {nome}", linhas, "itens", [i["id"] for i in itens], extra={"lista": nome})
+        faltam = [i["texto"] for i in itens if not i["feito"]]
+        return f"Na lista de {nome} tem: {', '.join(faltam) or 'tudo já marcado como feito'}."
+
+    def a_listas(self):
+        ls = self.dados.listas()
+        if not ls:
+            return "Você ainda não tem nenhuma lista."
+        self._mostrar_lista("Suas listas", [f"{l_['lista']} ({l_['total']} itens)" for l_ in ls], "listas",
+                            [l_["lista"] for l_ in ls])
+        return "Suas listas: " + ", ".join(l_["lista"] for l_ in ls) + "."
+
+    def a_marcar_feito(self, numero):
+        c = self._ctx_valido()
+        n = self._num(numero)
+        if not c or c["fonte"] != "itens" or not n or not 1 <= n <= len(c["ids"]):
+            return "Me mostra a lista primeiro e diga o número do item."
+        self.dados.marcar_feito(c["ids"][n - 1])
+        self.a_lista_ler(c["extra"]["lista"])
+        return f"Marquei o item {n} como feito."
+
+    # ================================================================ vídeos (eventos de movimento)
+    def _dia(self, dia):
+        hoje = datetime.date.today()
+        if dia in (None, "", "hoje"):
+            return hoje.strftime("%Y-%m-%d")
+        if dia == "ontem":
+            return (hoje - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+        if dia == "anteontem":
+            return (hoje - datetime.timedelta(days=2)).strftime("%Y-%m-%d")
+        return str(dia)[:10]
+
+    def _videos(self, dia):
+        return [i for i in self.camera.listar_dia(dia) if i["tipo"] == "movimento" and i["fotos"]]
+
+    @staticmethod
+    def _rotulo_dia(dia):
+        d = datetime.datetime.strptime(dia, "%Y-%m-%d").date()
+        hoje = datetime.date.today()
+        if d == hoje:
+            return "hoje"
+        if d == hoje - datetime.timedelta(days=1):
+            return "ontem"
+        return f"dia {d.day} de {MESES[d.month - 1]}"
+
+    def a_videos_listar(self, dia=None):
+        dia = self._dia(dia)
+        vids = self._videos(dia)
+        rot = self._rotulo_dia(dia)
+        if not vids:
+            dias = self.camera.listar_dias()
+            return f"Não tem vídeos de {rot}." + (" Diga próxima pasta para ver outro dia." if dias else "")
+        linhas = [f"{v['hora']}  -  {len(v['fotos']) / 4:.0f} s ({len(v['fotos'])} fotos)" for v in vids]
+        self._mostrar_lista(f"Vídeos de {rot} ({dia[8:10]}/{dia[5:7]})", linhas, "videos",
+                            [v["hora"] for v in vids], extra={"dia": dia})
+        return (f"Tem {plural(len(vids), 'vídeo', 'vídeos')} de {rot}. O mais recente às "
+                f"{vids[0]['hora'][:5].replace(':', ' e ')}. Diga abre o número tal.")
+
+    def a_video_abrir(self, numero=1):
+        c = self._ctx_valido()
+        if not c or c["fonte"] != "videos":
+            self.a_videos_listar()
+            c = self._ctx_valido()
+            if not c or c["fonte"] != "videos":
+                return "Não tem vídeos pra abrir."
+        n = self._num(numero) or 1
+        if not 1 <= n <= len(c["ids"]):
+            return f"Só tem {plural(len(c['ids']), 'vídeo', 'vídeos')} nessa lista."
+        dia = c["extra"]["dia"]
+        vid = next((v for v in self._videos(dia) if v["hora"] == c["ids"][n - 1]), None)
+        if not vid:
+            return "Esse vídeo não existe mais."
+        frames = [os.path.join(self.camera.pasta, p) for p in vid["fotos"]]
+        c["extra"]["aberto"] = n
+        self.estado.set(tela={"tipo": "video", "titulo": f"Vídeo {n} - {self._rotulo_dia(dia)} às {vid['hora']}",
+                              "frames": frames, "numero": n, "total": len(c["ids"]), "fps": 4},
+                        tela_ate=time.time() + max(TEMPO_TELA, len(frames) / 4 * 3))
+        return f"Abrindo o vídeo {n}."
+
+    def a_navegar(self, acao="proximo"):
+        c = self._ctx_valido()
+        tela = self.estado.tela or {}
+        if acao == "fechar":
+            return self.a_fechar()
+        if not c:
+            return "Não tem nada aberto pra navegar. Peça pra eu mostrar os vídeos, lembretes ou uma lista."
+        if c["fonte"] == "videos" and acao in ("proxima_pasta", "pasta_anterior"):
+            dias = self.camera.listar_dias()  # mais recente primeiro
+            atual = c["extra"]["dia"]
+            i = dias.index(atual) if atual in dias else -1
+            j = i + 1 if acao == "proxima_pasta" else i - 1
+            if not 0 <= j < len(dias):
+                return "Não tem mais pastas nessa direção."
+            return self.a_videos_listar(dias[j])
+        if tela.get("tipo") == "video" and acao in ("proximo", "anterior"):
+            n = c["extra"].get("aberto", 1) + (1 if acao == "proximo" else -1)
+            if not 1 <= n <= len(c["ids"]):
+                return "Esse é o último vídeo." if acao == "proximo" else "Esse é o primeiro vídeo."
+            return self.a_video_abrir(n)
+        if acao in ("proximo", "anterior"):
+            paginas = max(1, -(-len(c["linhas"]) // POR_PAGINA))
+            p = c["pagina"] + (1 if acao == "proximo" else -1)
+            if not 0 <= p < paginas:
+                return "Não tem mais itens nessa direção."
+            c["pagina"], c["quando"] = p, time.time()
+            self._atualizar_tela()
+            return f"Página {p + 1} de {paginas}."
+        if acao == "voltar_lista" and c:
+            c["quando"] = time.time()
+            self._atualizar_tela()
+            return "Voltei pra lista."
+        return "Não entendi pra onde ir."
+
+    def a_abrir(self, numero):
+        """'abre o 3' — depende do que está na tela."""
+        c = self._ctx_valido()
+        if c and c["fonte"] == "listas":
+            n = self._num(numero)
+            if n and 1 <= n <= len(c["ids"]):
+                return self.a_lista_ler(c["ids"][n - 1])
+        if c and c["fonte"] in ("lembretes", "notas", "itens"):
+            n = self._num(numero)
+            if n and 1 <= n <= len(c["linhas"]):
+                return c["linhas"][n - 1]
+        return self.a_video_abrir(numero)
+
+    def a_apagar(self, numero=None, tipo=None):
+        c = self._ctx_valido()
+        tela = self.estado.tela or {}
+        if numero is None and tela.get("tipo") == "video" and c:
+            numero = c["extra"].get("aberto")
+        n = self._num(numero)
+        mapa = {"video": "videos", "videos": "videos", "lembrete": "lembretes", "alarme": "lembretes",
+                "nota": "notas", "anotacao": "notas", "item": "itens"}
+        pedida = mapa.get((tipo or "").lower())
+        if pedida and (not c or c["fonte"] != pedida):
+            # pediu outro tipo do que está na tela: mostra a lista certa e pergunta (nunca apaga às cegas)
+            mostrar = {"videos": self.a_videos_listar, "lembretes": self.a_listar_lembretes,
+                       "notas": self.a_ler_notas}.get(pedida)
+            if mostrar:
+                mostrar()
+                return "Mostrei a lista na tela. Qual número eu apago?"
+        if not c or not n or not 1 <= n <= len(c["ids"]):
+            return "Qual número eu apago? Me mostra a lista primeiro, se precisar."
+        alvo = c["ids"][n - 1]
+        if c["fonte"] == "videos":
+            dia = c["extra"]["dia"]
+            origem = os.path.join(self.camera.pasta, dia, alvo.replace(":", "-"))
+            destino = os.path.join(self.lixeira, f"{dia}_{alvo.replace(':', '-')}")
+            os.makedirs(self.lixeira, exist_ok=True)
+            shutil.move(origem, destino)
+            self.lixeira_videos.append((origem, destino))
+            self.ultimo_apagado = "videos"
+            self.a_videos_listar(dia)
+            return f"Apaguei o vídeo {n}. Se foi engano, diga desfaz."
+        if c["fonte"] in ("lembretes", "notas", "itens"):
+            self.dados.apagar(c["fonte"], [alvo])
+            self.ultimo_apagado = "dados"
+            nome = {"lembretes": "lembrete", "notas": "anotação", "itens": "item"}[c["fonte"]]
+            {"lembretes": self.a_listar_lembretes, "notas": self.a_ler_notas,
+             "itens": lambda: self.a_lista_ler(c["extra"]["lista"])}[c["fonte"]]()
+            return f"Apaguei {'a' if nome == 'anotação' else 'o'} {nome} {n}. Se foi engano, diga desfaz."
+        return "Isso eu não consigo apagar."
+
+    def a_desfazer(self):
+        if self.ultimo_apagado == "videos" and self.lixeira_videos:
+            origem, destino = self.lixeira_videos.pop()
+            os.makedirs(os.path.dirname(origem), exist_ok=True)
+            shutil.move(destino, origem)
+            self.ultimo_apagado = "videos" if self.lixeira_videos else None
+            return "Pronto, recuperei o vídeo."
+        if self.dados.desfazer():
+            self.ultimo_apagado = None
+            return "Pronto, desfiz."
+        return "Não tem nada pra desfazer."
+
+    def esvaziar_lixeira(self, dias=7):
+        """Apaga de vez o que está na lixeira há mais de X dias (chamado pela câmera/limpeza)."""
+        if not os.path.isdir(self.lixeira):
+            return
+        limite = time.time() - dias * 86400
+        for nome in os.listdir(self.lixeira):
+            p = os.path.join(self.lixeira, nome)
+            if os.path.getmtime(p) < limite:
+                shutil.rmtree(p, ignore_errors=True)
+
+    def a_ultimo_movimento(self):
+        e = self.estado
+        if not e.ultimo_movimento:
+            return "Não vi nenhum movimento desde que fui ligado."
+        h = datetime.datetime.fromtimestamp(e.ultimo_movimento)
+        vids = self._videos(datetime.date.today().strftime("%Y-%m-%d"))
+        return (f"Hoje gravei {plural(len(vids), 'vídeo', 'vídeos')} de movimento. O último foi às "
+                f"{falar_hora(h)}. Quer que eu mostre a lista?")
+
+    # ================================================================ "o que tem dentro de você"
+    def a_status(self):
+        r = self.dados.resumo()
+        linhas = []
+        try:
+            with open("/proc/meminfo") as f:
+                mem = {ln.split(":")[0]: int(ln.split()[1]) // 1024 for ln in f}
+            linhas.append(f"Memória RAM livre: {mem['MemAvailable']} de {mem['MemTotal']} MB")
+        except OSError:
+            pass
+        try:
+            uso = shutil.disk_usage(self.camera.pasta)
+            linhas.append(f"Disco de fotos: {uso.free // 2**30} GB livres de {uso.total // 2**30} GB")
+        except OSError:
+            pass
+        try:
+            with open("/sys/class/thermal/thermal_zone0/temp") as f:
+                linhas.append(f"Temperatura: {int(f.read()) / 1000:.0f} °C")
+        except OSError:
+            pass
+        dias = self.camera.listar_dias()
+        vids_hoje = len(self._videos(datetime.date.today().strftime("%Y-%m-%d")))
+        e = self.estado
+        linhas += [
+            f"Cérebro no notebook: {'conectado' if e.cerebro_online else 'desligado'}",
+            f"Vigilância: {'ligada' if e.vigilancia else 'desligada'} - {vids_hoje} vídeos hoje, {len(dias)} pastas",
+            f"Lembretes: {r['lembretes']}   Alarmes: {r['alarmes']}",
+            f"Anotações: {r['notas']}   Listas: {r['listas']}",
+            f"Ligado há {int((time.time() - e.inicio) // 3600)} h {int((time.time() - e.inicio) % 3600 // 60)} min",
+        ]
+        self._mostrar_lista("Dentro do James", linhas, "status", list(range(len(linhas))))
+        return (f"Estou com {vids_hoje} vídeos hoje, {plural(r['lembretes'], 'lembrete', 'lembretes')}, "
+                f"{plural(r['notas'], 'anotação', 'anotações')} e {plural(r['listas'], 'lista', 'listas')}. "
+                "Mostrei os detalhes na tela.")
+
+    def a_mostrar(self, o_que="status"):
+        return {"lembretes": self.a_listar_lembretes, "alarmes": lambda: self.a_listar_lembretes(tipo="alarme"),
+                "notas": self.a_ler_notas, "anotacoes": self.a_ler_notas, "listas": self.a_listas,
+                "videos": self.a_videos_listar, "status": self.a_status}.get(o_que, self.a_status)()

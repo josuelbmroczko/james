@@ -1,0 +1,23 @@
+[Unit]
+Description=James - assistente de voz e camera
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=__USUARIO__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python __DIR__/james.py
+Restart=always
+RestartSec=5
+TimeoutStopSec=5
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+SupplementaryGroups=video audio render input
+Nice=-5
+OOMScoreAdjust=-500
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=1
+Environment=MALLOC_ARENA_MAX=2
+Environment=SDL_VIDEODRIVER=kmsdrm
+
+[Install]
+WantedBy=multi-user.target
