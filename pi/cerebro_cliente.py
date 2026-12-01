@@ -69,11 +69,18 @@ class Cerebro:
         r.raise_for_status()
         return r.json()
 
-    def entender(self, texto, contexto):
+    def entender(self, texto, contexto, habilidades=None):
         r = requests.post(self.url + "/entender",
-                          json={"texto": texto, "contexto": contexto}, timeout=120)
+                          json={"texto": texto, "contexto": contexto, "habilidades": habilidades or []}, timeout=120)
         r.raise_for_status()
         return r.json()
+
+    def programar(self, descricao, codigo_anterior=None, erro=None, existentes=None):
+        r = requests.post(self.url + "/programar", timeout=300, json={
+            "descricao": descricao, "codigo_anterior": codigo_anterior, "erro": erro,
+            "existentes": existentes or []})
+        r.raise_for_status()
+        return r.json().get("codigo", "")
 
     def falar(self, texto):
         r = requests.post(self.url + "/falar", json={"texto": texto}, timeout=40)

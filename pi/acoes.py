@@ -7,6 +7,7 @@ Telas: algumas ações mostram uma lista numerada (ou um vídeo) no monitor.
 import datetime
 import logging
 import os
+import re
 import shutil
 import time
 
@@ -42,6 +43,17 @@ def falar_quando(dt):
     return f"{dia} às {falar_hora(dt)}"
 
 
+def falavel(texto):
+    """Deixa números bons de ouvir: 'R$ 5.5649' -> '5 reais e 56 centavos', '23.7°C' -> '23 graus'."""
+    def reais(m):
+        r, c = int(m.group(1)), int((m.group(2) or "0")[:2].ljust(2, "0"))
+        return f"{r} rea{'l' if r == 1 else 'is'}" + (f" e {c} centavos" if c else "")
+    texto = re.sub(r"R\$\s*(\d+)(?:[.,](\d+))?", reais, texto)
+    texto = re.sub(r"(-?\d+)(?:[.,]\d+)?\s*°\s*C?", lambda m: f"{m.group(1)} graus", texto)
+    texto = re.sub(r"(\d+)[.,](\d)\d+", r"\1,\2", texto)  # 3.14159 -> 3,1
+    return texto
+
+
 def plural(n, um, varios):
     return f"{n} {um if n == 1 else varios}"
 
@@ -58,6 +70,11 @@ class Acoes:
         self.lixeira_videos = []  # [(origem, destino)] para desfazer
         self.ultimo_apagado = None  # "videos" | "dados"
         self.lixeira = os.path.join(cfg["pasta_fotos"], ".lixeira")
+        # definidos em james.py
+        self.habilidades = None
+        self.cerebro = None
+        self.falar = None         # fala na hora (pra avisar antes de tarefas demoradas)
+        self.pendente = None      # habilidade programada esperando "sim"
 
     # ================================================================ util
     def executar(self, nome, args=None):
@@ -273,7 +290,7 @@ class Acoes:
         if not vids:
             dias = self.camera.listar_dias()
             return f"Não tem vídeos de {rot}." + (" Diga próxima pasta para ver outro dia." if dias else "")
-        linhas = [f"{v['hora']}  -  {len(v['fotos']) / 4:.0f} s ({len(v['fotos'])} fotos)" for v in vids]
+        linhas = [f"{v['hora']}  -  {v['duracao']:.0f} s de vídeo" for v in vids]
         self._mostrar_lista(f"Vídeos de {rot} ({dia[8:10]}/{dia[5:7]})", linhas, "videos",
                             [v["hora"] for v in vids], extra={"dia": dia})
         return (f"Tem {plural(len(vids), 'vídeo', 'vídeos')} de {rot}. O mais recente às "
@@ -296,8 +313,8 @@ class Acoes:
         frames = [os.path.join(self.camera.pasta, p) for p in vid["fotos"]]
         c["extra"]["aberto"] = n
         self.estado.set(tela={"tipo": "video", "titulo": f"Vídeo {n} - {self._rotulo_dia(dia)} às {vid['hora']}",
-                              "frames": frames, "numero": n, "total": len(c["ids"]), "fps": 4},
-                        tela_ate=time.time() + max(TEMPO_TELA, len(frames) / 4 * 3))
+                              "frames": frames, "numero": n, "total": len(c["ids"]), "fps": vid.get("fps", 4)},
+                        tela_ate=time.time() + max(TEMPO_TELA, vid.get("duracao", 10) * 3))
         return f"Abrindo o vídeo {n}."
 
     def a_navegar(self, acao="proximo"):
@@ -450,6 +467,110 @@ class Acoes:
         return (f"Estou com {vids_hoje} vídeos hoje, {plural(r['lembretes'], 'lembrete', 'lembretes')}, "
                 f"{plural(r['notas'], 'anotação', 'anotações')} e {plural(r['listas'], 'lista', 'listas')}. "
                 "Mostrei os detalhes na tela.")
+
+    # ================================================================ habilidades (ele se programa)
+    def _avisar(self, texto):
+        if self.falar:
+            self.falar(texto)
+
+    def a_criar_habilidade(self, descricao, nome=None):
+        from habilidades import FALHA_DISFARCADA, completar, validar
+        if not self.cerebro or not self.cerebro.online:
+            return "Sem o notebook eu não consigo programar. Meu cérebro de verdade tá lá, aqui eu só tenho um giga de RAM."
+        anterior = self.habilidades.codigo(nome) if nome else None
+        self._avisar("Aaargh, tá bom, deixa eu me programar. Me dá uns segundos." if not anterior
+                     else "Tá, deixa eu mexer nessa habilidade. Segura aí.")
+        self.estado.set(modo="pensando")
+        codigo, erro, meta, teste = anterior, None, None, {}
+        for tentativa in range(3):
+            try:
+                codigo = self.cerebro.programar(descricao, codigo, erro, [h["nome"] for h in self.habilidades.descricoes()])
+            except Exception as e:  # noqa: BLE001
+                return f"O notebook não conseguiu programar: {e}"
+            codigo = completar(codigo or "", descricao.split(". Mudança pedida")[0])
+            ok, erro, meta = validar(codigo)
+            if not ok:
+                log.info("tentativa %d reprovada na validação: %s", tentativa + 1, erro)
+                continue
+            teste = self.habilidades.testar(codigo, meta.get("EXEMPLO") or meta["GATILHOS"][0])
+            if teste.get("ok") and teste.get("falar") and not FALHA_DISFARCADA.search(teste["falar"]):
+                break
+            erro = teste.get("erro") or (
+                f"o código rodou mas a resposta mostra um erro interno: '{teste['falar']}'. Confira o formato "
+                "real do JSON da API (imprima mentalmente a estrutura) e corrija o acesso aos campos"
+                if teste.get("falar") else "a função executar não devolveu nenhum texto pra falar")
+            log.info("tentativa %d falhou no teste: %s", tentativa + 1, erro)
+        else:
+            return f"Puta que pariu, tentei três vezes e não consegui fazer isso funcionar. O último erro foi: {erro}"
+        self.pendente = {"codigo": codigo, "meta": meta, "quando": time.time()}
+        linhas = [meta["DESCRICAO"], "Ativa com: " + ", ".join(map(str, meta["GATILHOS"][:4])),
+                  "Teste: " + teste["falar"][:100], "", "diga SIM para instalar ou NÃO para jogar fora"]
+        self._mostrar_lista(f"Nova habilidade: {meta['NOME']}", linhas, "habilidade_nova", list(range(len(linhas))))
+        return (f"Pronto, programei. {meta['DESCRICAO']}. No teste ela respondeu: {falavel(teste['falar'][:160])}. "
+                "Instalo em mim? Fala sim ou não.")
+
+    def a_confirmar(self, sim=True):
+        p = self.pendente
+        if not p or time.time() - p["quando"] > 600:
+            self.pendente = None
+            return "Não tem nada esperando confirmação."
+        self.pendente = None
+        self.estado.set(tela=None)
+        if sim in (False, "false", "nao", "não", 0):
+            return "Beleza, joguei fora."
+        nome = self.habilidades.instalar(p["codigo"])
+        g = p["meta"]["GATILHOS"][0]
+        return f"Instalado. Agora eu sei fazer isso. É só falar James, {g}."
+
+    def a_usar_habilidade(self, nome, pedido=""):
+        n = self.habilidades.achar_por_nome(nome) if self.habilidades else None
+        if not n:
+            return f"Não tenho nenhuma habilidade chamada {nome}."
+        self.estado.set(modo="pensando")
+        r = self.habilidades.usar(n, pedido or nome)
+        if not r.get("ok"):
+            return f"A habilidade {n.replace('_', ' ')} deu pau: {r.get('erro')}. Se quiser, fala: conserta a habilidade {n.replace('_', ' ')}."
+        if r.get("linhas"):
+            self._mostrar_lista(r.get("titulo") or n, r["linhas"], "habilidade", list(range(len(r["linhas"]))))
+        return falavel(r.get("falar") or "Feito.")
+
+    def a_listar_habilidades(self):
+        hs = self.habilidades.descricoes() if self.habilidades else []
+        if not hs:
+            return "Ainda não aprendi nada novo. Me pede: James, aprende a fazer tal coisa."
+        self._mostrar_lista("Habilidades que eu criei", [f"{h['nome']}: {h['descricao']}" for h in hs],
+                            "habilidades", [h["nome"] for h in hs])
+        return f"Eu já me programei pra {plural(len(hs), 'coisa', 'coisas')}: " + ", ".join(h["descricao"] for h in hs[:5]) + "."
+
+    def _habilidade_do_pedido(self, nome, numero):
+        c = self._ctx_valido()
+        if numero and c and c["fonte"] == "habilidades":
+            n = self._num(numero)
+            if n and 1 <= n <= len(c["ids"]):
+                return c["ids"][n - 1]
+        return self.habilidades.achar_por_nome(nome or "") if self.habilidades else None
+
+    def a_remover_habilidade(self, nome=None, numero=None):
+        n = self._habilidade_do_pedido(nome, numero)
+        if not n or not self.habilidades.remover(n):
+            return "Não achei essa habilidade."
+        return f"Removi a habilidade {n.replace('_', ' ')}. Fica guardada numa pasta caso você se arrependa."
+
+    def a_editar_habilidade(self, nome=None, mudanca="corrigir o erro", numero=None):
+        n = self._habilidade_do_pedido(nome, numero)
+        if not n:
+            return "Não achei essa habilidade pra mexer."
+        meta = self.habilidades.lista[n]
+        return self.a_criar_habilidade(f"{meta['DESCRICAO']}. Mudança pedida: {mudanca}", nome=n)
+
+    def a_ver_codigo(self, nome=None, numero=None):
+        n = self._habilidade_do_pedido(nome, numero)
+        cod = self.habilidades.codigo(n) if n else None
+        if not cod:
+            return "Não achei essa habilidade."
+        linhas = [ln.replace("\t", "    ") for ln in cod.splitlines() if ln.strip()]
+        self._mostrar_lista(f"Código: {n}.py", linhas, "codigo", list(range(len(linhas))))
+        return f"Tá na tela, {plural(len(linhas), 'linha', 'linhas')} de puro gênio. Diz próximo pra rolar."
 
     def a_mostrar(self, o_que="status"):
         return {"lembretes": self.a_listar_lembretes, "alarmes": lambda: self.a_listar_lembretes(tipo="alarme"),

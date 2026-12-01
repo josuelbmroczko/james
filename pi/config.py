@@ -17,16 +17,19 @@ PADRAO = {
     "camera_indice": 0,
     "camera_largura": 640,
     "camera_altura": 480,
-    "camera_fps": 10,
+    "camera_fps": 30,                # a webcam entrega o máximo que a luz permitir (~16 fps)
+    "camera_rede_hz": 60,            # rede elétrica do Brasil (evita a imagem tremendo)
 
     # Vigilância / movimento
     "vigilancia_ligada": True,
     "movimento_limiar": 25,          # diferença de brilho (0-255) que conta como mudança
     "movimento_area_min": 0.012,     # fração da imagem que precisa mudar (1,2%)
     "movimento_quadros_seguidos": 3, # evita disparo por ruído
-    "fotos_por_evento": 12,          # continua gravando 3 s depois do último movimento
-    "fotos_max_evento": 240,         # vídeo de no máximo 60 s
-    "intervalo_fotos": 0.25,         # 4 fotos por segundo = parece um vídeo
+    "video_fps": 10,                 # fotos por segundo no vídeo de movimento
+    "video_pre_s": 1.0,              # grava 1 s ANTES do movimento começar
+    "video_pos_s": 3.0,              # continua 3 s depois que o movimento para
+    "video_max_s": 60,               # vídeo de no máximo 60 s
+    "video_qualidade": 80,           # JPEG
     "pausa_entre_eventos": 2,
     "falar_movimento": False,        # James avisa em voz alta quando detectar movimento
     "pasta_fotos": os.path.expanduser("~/fotos"),

@@ -74,12 +74,47 @@ def _hora(n):
     return f"{h:02d}:{mi:02d}"
 
 
-def interpretar(texto, tela=None, alarme_tocando=False):
+def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
     n = norm(texto)
     if not n:
         return None
     s = f" {n} "
     tipo_tela = (tela or {}).get("tipo")
+
+    # --- confirmação de habilidade nova ---
+    if pendente:
+        if re.match(r"^(sim|pode|instala|manda ver|bora|claro|isso|ok|beleza|pode instalar|instala ai|com certeza|vai)\b", n):
+            return [("confirmar", {"sim": True})]
+        if re.match(r"^(nao|cancela|deixa|esquece|joga fora|nem|negativo)\b", n):
+            return [("confirmar", {"sim": False})]
+
+    # --- habilidades: ele se programa ---
+    m = re.search(r"\b(?:aprende|aprenda|aprender) (?:a |como )?(.{6,})$|"
+                  r"\b(?:cria|crie|criar|faz|faca|programa|programe) (?:uma |um )?(?:nova )?(?:habilidade|funcao|funcionalidade|comando)"
+                  r" (?:que |pra |para |de )?(.{6,})$|"
+                  r"\b(?:se programa|programa voce mesmo|programe voce mesmo) (?:pra |para )?(.{6,})$|"
+                  r"\bquero que voce (?:aprenda|saiba|consiga) (?:a )?(.{6,})$", n)
+    if m:
+        trecho = next(g for g in m.groups() if g)
+        return [("criar_habilidade", {"descricao": _original(texto, trecho)})]
+    m = re.search(r"\b(?:conserta|conserte|melhora|melhore|muda|mude|altera|altere|edita|edite|arruma|arrume)"
+                  r" a habilidade (?:de |do |da )?(?:numero )?(\S+(?: \S+)?)(?:\s+(?:pra|para|que|e)\s+(.+))?$", n)
+    if m:
+        alvo = m.group(1)
+        num = numero(alvo)
+        return [("editar_habilidade", {"nome": None if num else alvo, "numero": num,
+                                        "mudanca": _original(texto, m.group(2)) if m.group(2) else "corrigir o erro"})]
+    m = re.search(r"\b(?:remove|remova|apaga|apague|deleta|delete|esquece|desinstala) a habilidade (?:de |do |da )?(?:numero )?(.+)$", n)
+    if m:
+        num = numero(m.group(1))
+        return [("remover_habilidade", {"nome": None if num else m.group(1), "numero": num})]
+    if re.search(r"\b(quais (sao )?(as )?(suas )?habilidades|o que voce (ja )?aprendeu|suas habilidades|"
+                 r"mostra (as )?habilidades)\b", n):
+        return [("listar_habilidades", {})]
+    m = re.search(r"\b(?:mostra|mostre|ver|abre) o codigo (?:da habilidade )?(?:de |do |da )?(?:numero )?(.+)$", n)
+    if m:
+        num = numero(m.group(1))
+        return [("ver_codigo", {"nome": None if num else m.group(1), "numero": num})]
 
     # --- alarme tocando: qualquer "para" desliga, "soneca" adia ---
     if alarme_tocando:

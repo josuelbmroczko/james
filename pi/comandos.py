@@ -53,16 +53,24 @@ class Comandos:
 
     def responder(self, texto, so_local=False):
         """Devolve (resposta, audio_wav_ou_None). Com so_local, devolve (None, None) se não for comando local."""
-        local = interpretar(texto, self.estado.tela, bool(self.estado.alarme))
+        pendente = bool(self.acoes.pendente)
+        local = interpretar(texto, self.estado.tela, bool(self.estado.alarme), pendente)
         if local:
             log.info("entendi localmente: %s", local)
             return self._executar(local), None
         if so_local:
             return None, None
 
+        # habilidades que ele mesmo criou (pelo gatilho)
+        hab = self.acoes.habilidades.achar(texto) if self.acoes.habilidades else None
+        if hab:
+            log.info("habilidade pelo gatilho: %s", hab)
+            return self.acoes.a_usar_habilidade(hab, texto), None
+
         if self.cerebro.online:
             try:
-                r = self.cerebro.entender(texto, self.contexto())
+                habs = self.acoes.habilidades.descricoes() if self.acoes.habilidades else []
+                r = self.cerebro.entender(texto, self.contexto(), habs)
             except Exception as e:  # noqa: BLE001
                 log.warning("cérebro falhou: %s", e)
                 return "Tive um problema pra falar com o notebook.", None
@@ -84,5 +92,5 @@ class Comandos:
             audio = base64.b64decode(r["audio"]) if r.get("audio") else None
             return (r.get("resposta") or "Hum, fiquei sem resposta."), audio
 
-        return ("Meu cérebro no notebook está desligado, então só entendo pedidos simples: alarmes, lembretes, "
-                "anotações, listas, vídeos, fotos e vigilância."), None
+        return ("Meu cérebro tá desligado lá no notebook, então agora eu sou só um Raspberry burro: entendo "
+                "alarme, lembrete, anotação, lista, vídeo, foto, vigilância e as habilidades que eu criei."), None

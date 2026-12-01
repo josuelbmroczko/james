@@ -13,3 +13,6 @@ pi/dados.db
 pi/config.json
 *.wav
 fotos/
+cerebro/historico.json
+cerebro/diario.json
+pi/habilidades/

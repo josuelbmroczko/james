@@ -104,7 +104,7 @@ class Tela(threading.Thread):
                     img = pygame.image.load(frames[video["i"] % len(frames)])
                     area_h = H * 0.84
                     esc = min(W * 0.96 / img.get_width(), area_h / img.get_height())
-                    video["img"] = pygame.transform.scale(img, (int(img.get_width() * esc), int(img.get_height() * esc)))
+                    video["img"] = pygame.transform.smoothscale(img.convert(), (int(img.get_width() * esc), int(img.get_height() * esc)))
                 except Exception:  # noqa: BLE001  (foto apagada no meio)
                     video["img"] = None
                 video["i"] += 1
@@ -146,7 +146,7 @@ class Tela(threading.Thread):
                 if v.get("tipo") == "video":
                     desenhar_video(v)
                     pygame.display.flip()
-                    clock.tick(12)
+                    clock.tick(max(12, int(v.get("fps", 10)) + 4))
                 else:
                     desenhar_lista(v)
                     pygame.display.flip()

@@ -1,7 +1,14 @@
-"""Câmera: vídeo ao vivo + detecção de movimento com fotos em sequência."""
+"""Câmera: vídeo ao vivo + vídeos de movimento.
+
+Vídeo de movimento = sequência de fotos a ~10 por segundo, começando 1 s ANTES
+do movimento (pré-gravação) e terminando 3 s depois que tudo para. As fotos são
+gravadas por uma thread separada, pra a câmera nunca perder quadro."""
+import collections
 import datetime
+import json
 import logging
 import os
+import queue
 import shutil
 import threading
 import time
@@ -15,6 +22,40 @@ from estado import nomear_thread
 cv2.setNumThreads(1)
 
 log = logging.getLogger("camera")
+
+
+class Gravador(threading.Thread):
+    """Grava os JPEGs em segundo plano (imwrite é o que mais pesa)."""
+
+    def __init__(self, qualidade):
+        super().__init__(daemon=True, name="gravador")
+        self.fila = queue.Queue(maxsize=40)
+        self.qualidade = qualidade
+        self.perdidos = 0
+
+    def gravar(self, quadro, caminho, ts):
+        try:
+            self.fila.put_nowait((quadro, caminho, ts))
+            return True
+        except queue.Full:
+            self.perdidos += 1
+            return False
+
+    def run(self):
+        nomear_thread("james-gravador")
+        while True:
+            item = self.fila.get()
+            if callable(item):  # tarefa de fim de evento (ex.: escrever info.json)
+                try:
+                    item()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("gravador: %s", e)
+                continue
+            q, caminho, ts = item
+            texto = datetime.datetime.fromtimestamp(ts).strftime("%d/%m/%Y %H:%M:%S")
+            cv2.putText(q, texto, (10, q.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(q, texto, (10, q.shape[0] - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+            cv2.imwrite(caminho, q, [cv2.IMWRITE_JPEG_QUALITY, self.qualidade])
 
 
 class Camera(threading.Thread):
@@ -31,6 +72,7 @@ class Camera(threading.Thread):
         self._lock_cli = threading.Lock()
         self.ao_detectar = None  # callback opcional
         self.ao_limpar = None    # callback de limpeza (lixeira)
+        self.gravador = Gravador(cfg.get("video_qualidade", 80))
         self.estado.set(eventos_hoje=self._contar_eventos_hoje())
 
     # ---- clientes do vídeo ao vivo ----
@@ -44,6 +86,14 @@ class Camera(threading.Thread):
 
     # ---- captura ----
     def _abrir(self):
+        # rede elétrica do Brasil é 60 Hz (a webcam vinha em 50 Hz = imagem tremendo)
+        hz = {50: 1, 60: 2}.get(self.cfg.get("camera_rede_hz", 60), 2)
+        try:
+            import subprocess
+            subprocess.run(["v4l2-ctl", "-d", f"/dev/video{self.cfg['camera_indice']}",
+                            "-c", f"power_line_frequency={hz}"], capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
         cap = cv2.VideoCapture(self.cfg["camera_indice"], cv2.CAP_V4L2)
         if not cap.isOpened():
             cap = cv2.VideoCapture(self.cfg["camera_indice"])
@@ -58,18 +108,20 @@ class Camera(threading.Thread):
 
     def run(self):
         nomear_thread("james-camera")
+        self.gravador.start()
         c = self.cfg
+        intervalo = 1.0 / max(1.0, float(c.get("video_fps", 10)))
+        pre = collections.deque(maxlen=max(1, int(c.get("video_pre_s", 1.0) / intervalo)))
         cap = None
         fundo = None
         seguidos = 0
         aquecimento = 0.0
-        pasta_evento = None
-        fotos_evento = 0
-        fotos_rest = 0
-        ultima_foto = 0.0
+        evento = None            # {"pasta", "n", "inicio", "ultimo_mov"}
+        ultima_amostra = 0.0
         evento_fim = 0.0
         ultima_limpeza = 0.0
         ultimo_jpeg = 0.0
+        quadros, t_fps = 0, time.time()
 
         while True:
             if cap is None:
@@ -92,6 +144,10 @@ class Camera(threading.Thread):
                 time.sleep(1)
                 continue
             agora = time.time()
+            quadros += 1
+            if agora - t_fps >= 30:
+                self.estado.set(camera_fps=round(quadros / (agora - t_fps), 1))
+                quadros, t_fps = 0, agora
 
             # --- detecção de movimento (em imagem pequena, barato pro Pi 3) ---
             peq = cv2.cvtColor(cv2.resize(q, (160, 120)), cv2.COLOR_BGR2GRAY)
@@ -106,37 +162,42 @@ class Camera(threading.Thread):
             movimento = seguidos >= c["movimento_quadros_seguidos"] and agora > aquecimento
             self.estado.movimento_agora = movimento
 
-            # --- fotos em sequência ---
+            # --- vídeo de movimento ---
+            amostra = agora - ultima_amostra >= intervalo * 0.95
+            if amostra:
+                ultima_amostra = agora
             if self.estado.vigilancia:
-                if movimento:
-                    if pasta_evento is None and agora - evento_fim > c["pausa_entre_eventos"]:
-                        pasta_evento = self._nova_pasta_evento()
-                        fotos_evento = 0
-                        log.info("movimento! salvando em %s", pasta_evento)
-                        self.estado.set(gravando_evento=True, ultimo_movimento=agora,
-                                        eventos_hoje=self.estado.eventos_hoje + 1)
-                        if self.ao_detectar:
-                            threading.Thread(target=self.ao_detectar, daemon=True).start()
-                    if pasta_evento is not None:
+                if movimento and evento is None and agora - evento_fim > c["pausa_entre_eventos"]:
+                    evento = {"pasta": self._nova_pasta_evento(), "n": 0, "inicio": agora, "ultimo_mov": agora}
+                    log.info("movimento! gravando vídeo em %s", evento["pasta"])
+                    self.estado.set(gravando_evento=True, ultimo_movimento=agora,
+                                    eventos_hoje=self.estado.eventos_hoje + 1)
+                    for ts_pre, q_pre in pre:  # o segundo ANTES do movimento
+                        self._quadro_evento(evento, q_pre, ts_pre)
+                    pre.clear()
+                    if self.ao_detectar:
+                        threading.Thread(target=self.ao_detectar, daemon=True).start()
+                if evento is not None:
+                    if movimento:
+                        evento["ultimo_mov"] = agora
                         self.estado.ultimo_movimento = agora
-                        fotos_rest = max(fotos_rest, min(c["fotos_por_evento"],
-                                                         c["fotos_max_evento"] - fotos_evento))
-                if pasta_evento is not None and fotos_rest > 0 and agora - ultima_foto >= c["intervalo_fotos"]:
-                    fotos_evento += 1
-                    fotos_rest -= 1
-                    ultima_foto = agora
-                    self._salvar(q, os.path.join(pasta_evento, f"{fotos_evento:04d}.jpg"))
-                if pasta_evento is not None and fotos_rest <= 0:
-                    pasta_evento = None
-                    evento_fim = agora
-                    self.estado.set(gravando_evento=False)
-            elif pasta_evento is not None:
-                pasta_evento, fotos_rest = None, 0
+                    if amostra:
+                        self._quadro_evento(evento, q.copy(), agora)
+                    if (agora - evento["ultimo_mov"] > c.get("video_pos_s", 3.0)
+                            or agora - evento["inicio"] > c.get("video_max_s", 60)):
+                        self._fechar_evento(evento, agora)
+                        evento, evento_fim = None, agora
+                        self.estado.set(gravando_evento=False)
+                elif amostra:
+                    pre.append((agora, q.copy()))
+            elif evento is not None:
+                self._fechar_evento(evento, agora)
+                evento = None
                 self.estado.set(gravando_evento=False)
 
             # --- vídeo ao vivo (só codifica JPEG se alguém estiver assistindo) ---
             jpeg = None
-            if self._clientes > 0 and agora - ultimo_jpeg >= 0.15:
+            if self._clientes > 0 and agora - ultimo_jpeg >= 0.1:
                 ok2, buf = cv2.imencode(".jpg", q, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 if ok2:
                     jpeg = buf.tobytes()
@@ -155,6 +216,25 @@ class Camera(threading.Thread):
                         self.ao_limpar()
                     except Exception as e:  # noqa: BLE001
                         log.warning("limpeza da lixeira: %s", e)
+
+    def _quadro_evento(self, evento, q, ts):
+        evento["n"] += 1
+        evento.setdefault("t0", ts)
+        evento["t1"] = ts
+        self.gravador.gravar(q, os.path.join(evento["pasta"], f"{evento['n']:04d}.jpg"), ts)
+
+    def _fechar_evento(self, ev, agora):
+        dur = max(0.1, ev.get("t1", agora) - ev.get("t0", ev["inicio"]))
+        info = {"fps": round(max(1, ev["n"] - 1) / dur, 2) if ev["n"] > 1 else 10,
+                "duracao": round(dur, 1), "quadros": ev["n"]}
+
+        def escrever():
+            with open(os.path.join(ev["pasta"], "info.json"), "w") as f:
+                json.dump(info, f)
+        self.gravador.fila.put(escrever)  # depois de todas as fotos do evento
+        log.info("vídeo pronto: %d quadros, %.1f s (%.1f fps)%s", ev["n"], dur, info["fps"],
+                 f", {self.gravador.perdidos} perdidos" if self.gravador.perdidos else "")
+        self.gravador.perdidos = 0
 
     # ---- fotos ----
     def _nova_pasta_evento(self):
@@ -226,7 +306,14 @@ class Camera(threading.Thread):
             p = os.path.join(base, nome)
             if os.path.isdir(p):
                 fotos = sorted(f for f in os.listdir(p) if f.endswith(".jpg"))
-                itens.append({"hora": nome.replace("-", ":"), "tipo": "movimento",
+                fps = 4.0  # vídeos antigos (antes da pré-gravação) eram 4 fotos/s
+                try:
+                    with open(os.path.join(p, "info.json")) as f:
+                        fps = float(json.load(f).get("fps", fps))
+                except (OSError, ValueError):
+                    pass
+                itens.append({"hora": nome.replace("-", ":"), "tipo": "movimento", "fps": fps,
+                              "duracao": round(len(fotos) / fps, 1),
                               "fotos": [f"{dia}/{nome}/{f}" for f in fotos]})
             elif nome.endswith(".jpg"):
                 hora = nome[len("manual_"):-4].replace("-", ":") if nome.startswith("manual_") else nome

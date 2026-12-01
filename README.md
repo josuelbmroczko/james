@@ -31,6 +31,19 @@ realmente fez. Pedidos comuns são entendidos direto no Pi (instantâneo, sem no
 | Câmera | "tira uma foto" · "liga/desliga a vigilância" · "para de gravar" |
 | Conversa | "vamos conversar" (sem precisar dizer James) · "tchau" |
 | Memória | conte coisas sobre você · "esquece tudo sobre mim" |
+| **Se programar** | "aprende a ver o clima de Curitiba" → ele escreve, testa e pergunta "instalo?" → "sim" |
+| Habilidades | "quais habilidades você tem?" · "melhora a habilidade do clima pra dizer se vai chover" · "mostra o código do clima" · "remove a habilidade do dólar" |
+
+## Personalidade e memória
+- Personalidade padrão `genio` (cínico, sarcástico, desbocado e leal). Para a versão educada:
+  `set JAMES_PERSONALIDADE=educado` antes de `iniciar_cerebro.bat`.
+- Memória: fatos sobre você (`memoria.json`), conversa recente salva (`historico.json`) e diário com
+  resumos das conversas antigas (`diario.json`). Tudo fica no notebook e nunca vai pro GitHub.
+
+## Habilidades (como ele se programa com segurança)
+O código é escrito pela IA no notebook e o Pi: (1) valida — só módulos seguros, sem `open`, `os`,
+`eval`, atributos internos; (2) testa num processo isolado com limite de memória, CPU e tempo;
+(3) só instala depois do seu "sim". Ficam em `pi/habilidades/` (com backup ao alterar/remover).
 
 ## Notebook
 1. `cerebro\instalar_cerebro.bat` (uma vez)

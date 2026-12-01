@@ -49,6 +49,7 @@ class Estado:
                 "resposta": self.resposta,
                 "vigilancia": self.vigilancia,
                 "camera_ok": self.camera_ok,
+                "camera_fps": getattr(self, "camera_fps", None),
                 "movimento_agora": self.movimento_agora,
                 "gravando_evento": self.gravando_evento,
                 "ultimo_movimento": self.ultimo_movimento,

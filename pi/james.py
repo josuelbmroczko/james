@@ -11,6 +11,7 @@ from cerebro_cliente import Cerebro
 from comandos import Comandos
 from config import carregar
 from estado import Estado, nomear_thread
+from habilidades import Habilidades
 from voz import Voz
 
 
@@ -33,6 +34,9 @@ def main():
     dados = Dados()
     agenda = Agenda(cfg, estado, dados, voz)
     comandos = Comandos(cfg, estado, camera, cerebro, dados, agenda)
+    comandos.acoes.habilidades = Habilidades()
+    comandos.acoes.cerebro = cerebro
+    comandos.acoes.falar = voz.falar
     voz.comandos = comandos
 
     if a.testar_voz:

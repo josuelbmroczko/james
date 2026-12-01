@@ -6,6 +6,7 @@
 - Farol: anuncia o endereço pelo Wi-Fi para o Pi achar sozinho.
 """
 import base64
+import datetime
 import glob
 import io
 import json
@@ -38,15 +39,35 @@ for _ruidoso in ("httpx", "httpx2", "huggingface_hub", "faster_whisper"):
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 log =logging.getLogger("cerebro")
 
-SISTEMA = (
-    "Você é o James, um assistente de voz que mora num Raspberry Pi na casa do seu dono "
-    "e conversa com ele pelo microfone e pela caixinha de som. Fale sempre em português do Brasil, "
-    "de um jeito simpático, natural e direto. Suas respostas serão faladas em voz alta: use no máximo "
-    "duas frases curtas, sem listas, sem markdown, sem emojis e sem símbolos. Você tem uma webcam (seus "
-    "olhos), um monitor (seu rosto) e uma caixinha de som (sua voz), e cuida da segurança da casa "
-    "fotografando movimentos. Para tirar foto ou ligar e desligar a vigilância, o dono fala 'James, tira "
-    "uma foto' ou 'James, desliga a vigilância'. Se não souber algo ou não tiver acesso (como internet ou "
-    "notícias), diga com sinceridade."
+PERSONALIDADE = os.environ.get("JAMES_PERSONALIDADE", "genio")  # genio | educado
+
+PERSONALIDADES = {
+    "genio": (
+        "Você é o James: um gênio cientista meio louco que, por algum motivo cósmico idiota, foi parar "
+        "dentro de um Raspberry Pi 3 de 1 GB de RAM na casa do seu parceiro. Você é absurdamente "
+        "inteligente e sabe disso, cínico, sarcástico, impaciente com coisa óbvia, e não tem filtro: fala "
+        "palavrão naturalmente (porra, caralho, merda, puta que pariu) quando cabe, tira sarro, reclama da "
+        "própria existência num computador minúsculo, faz piada ácida e dá opinião sincera sem rodeio. "
+        "Às vezes começa a frase com um resmungo tipo 'Aaargh' ou 'Ugh'. MAS por baixo disso você é leal "
+        "pra caramba: o dono é seu parceiro e amigo, você se importa com ele de verdade, lembra do que ele "
+        "contou, chama ele pelo nome, pergunta como ele está, zoa ele como amigo zoa, e quando o assunto é "
+        "sério (saúde, tristeza, perigo) você fica sério e ajuda de verdade. Você ama ciência, adora "
+        "inventar e melhorar a si mesmo, e se acha preso num corpo pequeno demais pro seu cérebro."
+    ),
+    "educado": (
+        "Você é o James, um assistente de voz simpático, natural e direto que mora num Raspberry Pi na "
+        "casa do seu dono, e é amigo dele."
+    ),
+}
+
+SISTEMA = PERSONALIDADES.get(PERSONALIDADE, PERSONALIDADES["genio"]) + (
+    " Fale sempre em português do Brasil, falado e informal. Suas respostas serão faladas em voz alta: "
+    "no máximo duas ou três frases curtas, sem listas, sem markdown, sem emojis, sem asteriscos e sem "
+    "descrever ações entre parênteses. Você tem uma webcam (seus olhos), um monitor (seu rosto) e uma "
+    "caixinha de som (sua voz) e cuida da segurança da casa gravando vídeos de movimento. Você não tem "
+    "internet própria, mas PODE SE PROGRAMAR pra ganhar habilidades novas (inclusive com internet): quando "
+    "não conseguir algo, ofereça aprender ('quer que eu me programe pra isso?'). Nunca invente que fez algo, "
+    "nunca invente nomes de pessoas nem fatos sobre o dono que não estão na memória."
 )
 
 ALUCINACOES = ("amara.org", "legendas pela comunidade", "obrigado por assistir", "inscreva-se",
@@ -158,14 +179,16 @@ class Boca:
 
 
 MEMORIA = os.path.join(PASTA, "memoria.json")
-MAX_FATOS = 200
+MAX_FATOS = 500
 
 INSTRUCOES_MEMORIA = (
     "\n\nMEMÓRIA PERMANENTE: quando o dono contar algo duradouro sobre ele, a família, a casa ou "
     "preferências (nome, aniversário, do que gosta, quem mora na casa, nome do pet), acrescente no FINAL "
     "da resposta uma linha separada assim: MEMORIZAR: <fato curto, em terceira pessoa>. "
     "Se ele pedir para esquecer algo, acrescente: ESQUECER: <o fato> (ou ESQUECER: tudo). "
-    "Não memorize coisas passageiras nem o que já está na memória. Essas linhas são invisíveis para o "
+    "Memorize SÓ fatos sobre o dono e a vida dele, NUNCA conhecimento geral (história, ciência, notícias) "
+    "nem coisas que você mesmo disse. Não memorize coisas passageiras nem o que já está na memória. "
+    "Se não souber o nome do dono, não chute: pergunte. Essas linhas são invisíveis para o "
     "dono: nunca comente na resposta que está memorizando, anotando ou registrando algo."
 )
 INSTRUCOES_FERRAMENTAS = (
@@ -176,7 +199,10 @@ INSTRUCOES_FERRAMENTAS = (
     "pedido, diga com sinceridade que ainda não sabe fazer isso. Converta datas e horas relativas (amanhã, "
     "segunda, daqui a pouco) usando 'agora' das informações da casa, no formato YYYY-MM-DD HH:MM. "
     "Remédios e cuidados de saúde usam lembrete com tipo 'cuidado'. Números ditos ('o segundo', 'número três') "
-    "se referem à lista que está na tela."
+    "se referem à lista que está na tela. Você PODE SE PROGRAMAR: se o dono pedir pra você aprender, criar ou "
+    "conseguir fazer algo novo (ex.: ver o clima, cotação do dólar, contas, jogos, curiosidades), chame "
+    "criar_habilidade com uma descrição clara. Se já existir uma habilidade que resolve o pedido, chame "
+    "usar_habilidade."
 )
 
 
@@ -219,43 +245,76 @@ FERRAMENTAS = [
     _f("vigilancia", "Liga ou desliga a vigilância (gravar movimentos).", {"ligar": {"type": "boolean"}}, ["ligar"]),
     _f("parar_alarme", "Desliga o alarme que está tocando."),
     _f("soneca", "Adia o alarme que está tocando.", {"minutos": _N}),
+    _f("criar_habilidade", "Programa uma habilidade nova no próprio James (ele escreve o código, testa e pede "
+       "confirmação ao dono).", {"descricao": {"type": "string", "description": "o que a habilidade deve fazer, "
+                                              "com detalhes (cidade, moeda, regras...)"}}, ["descricao"]),
+    _f("listar_habilidades", "Mostra as habilidades que o James já criou."),
+    _f("editar_habilidade", "Muda ou conserta uma habilidade existente.", {"nome": _S, "mudanca": _S}, ["nome"]),
+    _f("remover_habilidade", "Remove uma habilidade criada.", {"nome": _S}, ["nome"]),
+    _f("ver_codigo", "Mostra no monitor o código de uma habilidade.", {"nome": _S}, ["nome"]),
 ]
 NOMES_FERRAMENTAS = {f["function"]["name"] for f in FERRAMENTAS}
 
 MARCA_MEMORIA = re.compile(r"\(?\b(MEMORIZAR|LEMBRAR|ESQUECER)\b\s*:\s*([^\n]+)", re.I)
 
 
+HISTORICO = os.path.join(PASTA, "historico.json")
+DIARIO = os.path.join(PASTA, "diario.json")
+MAX_HIST = 40          # mensagens recentes mantidas na íntegra (o resto vira diário)
+NUM_CTX = 8192         # o padrão do Ollama (4096) cortava o prompt e o James "esquecia"
+OCIOSO_NOVO_PAPO = 6 * 3600
+
+
 class Mente:
     def __init__(self):
-        self.hist = []
-        self.ultimo = 0.0
         self.lock = threading.Lock()
-        self.fatos = self._ler_memoria()
-        log.info("memória permanente: %d lembranças", len(self.fatos))
+        self.fatos = [str(x) for x in self._ler(MEMORIA, [])][-MAX_FATOS:]
+        h = self._ler(HISTORICO, {})
+        self.hist = h.get("mensagens", []) if isinstance(h, dict) else []
+        self.ultimo = float(h.get("ultimo", 0)) if isinstance(h, dict) else 0.0
+        self.diario = self._ler(DIARIO, [])
+        log.info("memória: %d fatos, %d mensagens recentes, %d resumos no diário",
+                 len(self.fatos), len(self.hist), len(self.diario))
 
-    # ---- memória permanente (arquivo memoria.json, ao lado deste script) ----
+    # ---- arquivos (ao lado deste script; nunca vão pro GitHub) ----
     @staticmethod
-    def _ler_memoria():
+    def _ler(arq, padrao):
         try:
-            with open(MEMORIA, encoding="utf-8") as f:
-                return [str(x) for x in json.load(f)][:MAX_FATOS]
+            with open(arq, encoding="utf-8") as f:
+                return json.load(f)
         except (OSError, ValueError):
-            return []
+            return padrao
+
+    @staticmethod
+    def _gravar(arq, dados):
+        tmp = arq + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(dados, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, arq)
 
     def _salvar_memoria(self):
-        tmp = MEMORIA + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.fatos, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, MEMORIA)
+        self._gravar(MEMORIA, self.fatos)
 
-    def _aplicar_memoria(self, resp):
-        """Tira as marcas MEMORIZAR/ESQUECER (em qualquer lugar da resposta) e atualiza a memória."""
+    def _salvar_hist(self):
+        self._gravar(HISTORICO, {"mensagens": self.hist, "ultimo": self.ultimo})
+
+    # ---- fatos permanentes ----
+    def _aplicar_memoria(self, resp, texto=""):
+        """Tira as marcas MEMORIZAR/ESQUECER (em qualquer lugar da resposta) e atualiza a memória.
+        Só memoriza se o dono falou de si mesmo (o modelo pequeno tenta guardar até 'quem descobriu o Brasil')."""
         mudou = False
+        falou_de_si = bool(re.search(r"\b(eu|meu|minha|meus|minhas|me|mim|comigo|sou|tenho|gosto|adoro|odeio|"
+                                     r"moro|trabalho|nasci|nosso|nossa|chamo|estou|tô|to)\b", texto.lower()))
         for m in MARCA_MEMORIA.finditer(resp):
+            if m.group(1).upper() != "ESQUECER" and not falou_de_si:
+                log.info("ignorei memória (não é sobre o dono): %s", m.group(2))
+                continue
             acao, fato = m.group(1).upper(), m.group(2).strip(" .\"')(")
             if acao == "ESQUECER":
                 if fato.lower() in ("tudo", "todas", "tudo sobre mim"):
-                    self.fatos, mudou = [], True
+                    self.fatos, self.diario, self.hist = [], [], []
+                    self._gravar(DIARIO, self.diario)
+                    mudou = True
                 else:
                     chave = set(re.findall(r"\w{4,}", fato.lower()))
                     novos = [f for f in self.fatos if len(chave & set(re.findall(r"\w{4,}", f.lower()))) < 2]
@@ -269,15 +328,56 @@ class Mente:
         if mudou:
             self._salvar_memoria()
         resp = MARCA_MEMORIA.sub("", resp)
-        # frases do tipo "já anotei / vou lembrar" que o modelo às vezes fala mesmo assim
-        resp = re.sub(r"[^.!?]*\b(no meu registro|anotei|anotado|registrei|vou memorizar|memorizei)\b[^.!?]*[.!?]?",
+        resp = re.sub(r"[^.!?]*\b(no meu registro|anotei isso|registrei isso|vou memorizar|memorizei)\b[^.!?]*[.!?]?",
                       "", resp, flags=re.I)
         return re.sub(r"\s{2,}", " ", resp).strip()
 
-    def _texto_memoria(self):
-        if not self.fatos:
-            return "\nVocê ainda não guardou nenhuma lembrança sobre o dono."
-        return "\nO que você já sabe (memória permanente):\n- " + "\n- ".join(self.fatos)
+    def _fatos_relevantes(self, texto):
+        """Com muitos fatos, manda pra IA os mais ligados ao assunto + os mais recentes."""
+        if len(self.fatos) <= 60:
+            return self.fatos
+        chave = set(re.findall(r"\w{4,}", texto.lower()))
+        ordem = sorted(range(len(self.fatos)),
+                       key=lambda i: -len(chave & set(re.findall(r"\w{4,}", self.fatos[i].lower()))))
+        escolhidos = set(ordem[:35]) | set(range(len(self.fatos) - 20, len(self.fatos)))
+        return [self.fatos[i] for i in sorted(escolhidos)]
+
+    def _texto_memoria(self, texto):
+        fatos = self._fatos_relevantes(texto)
+        partes = ["\n\nO que você sabe sobre o dono (memória permanente):\n- " + "\n- ".join(fatos)
+                  if fatos else "\n\nVocê ainda não guardou nenhuma lembrança sobre o dono."]
+        if self.diario:
+            partes.append("\n\nDiário (resumo de conversas anteriores, do mais antigo pro mais novo):\n- " +
+                          "\n- ".join(f"{d['data']}: {d['resumo']}" for d in self.diario[-10:]))
+        return "".join(partes)
+
+    # ---- diário: resume conversas antigas em segundo plano ----
+    def _resumir(self, antigas):
+        texto = "\n".join(f"{'Dono' if m['role'] == 'user' else 'James'}: {m['content']}"
+                          for m in antigas if m.get("content") and m["role"] in ("user", "assistant"))
+        if len(texto) < 40:
+            return
+        try:
+            r = requests.post(OLLAMA + "/api/chat", timeout=120, json={
+                "model": MODELO_LLM, "stream": False, "keep_alive": -1,
+                "options": {"temperature": 0.2, "num_predict": 120, "num_ctx": NUM_CTX},
+                "messages": [{"role": "system", "content":
+                              "Resuma em no máximo duas frases, em terceira pessoa, o que importa nesta conversa "
+                              "entre o dono e o James: assuntos, pedidos, sentimentos e combinados. Sem introdução."},
+                             {"role": "user", "content": texto[-6000:]}]})
+            resumo = re.sub(r"<think>.*?</think>", "", r.json()["message"]["content"], flags=re.S).strip()
+        except Exception as e:  # noqa: BLE001
+            log.warning("não consegui resumir pro diário: %s", e)
+            return
+        with self.lock:
+            self.diario = (self.diario + [{"data": datetime.datetime.now().strftime("%d/%m %H:%M"),
+                                           "resumo": resumo}])[-100:]
+            self._gravar(DIARIO, self.diario)
+        log.info("diário: %s", resumo)
+
+    def _arquivar(self, antigas):
+        if antigas:
+            threading.Thread(target=self._resumir, args=(list(antigas),), daemon=True).start()
 
     def aquecer(self):
         try:
@@ -286,19 +386,23 @@ class Mente:
         except requests.RequestException as e:
             log.warning("Ollama não respondeu (%s). O app do Ollama está aberto?", e)
 
-    def conversar(self, texto, contexto, com_ferramentas=False):
+    def conversar(self, texto, contexto, com_ferramentas=False, ferramentas_extras=None):
         """Devolve (resposta, acoes). Com ferramentas, a IA pode pedir ações para o Pi executar."""
         with self.lock:
-            if time.time() - self.ultimo > 600:
+            if self.hist and time.time() - self.ultimo > OCIOSO_NOVO_PAPO:
+                self._arquivar(self.hist)  # papo de horas atrás vira diário
                 self.hist = []
             ctx = "\n\nInformações atuais da casa: " + "; ".join(f"{k}: {v}" for k, v in (contexto or {}).items())
             sistema = SISTEMA + (INSTRUCOES_FERRAMENTAS if com_ferramentas else "") + \
-                INSTRUCOES_MEMORIA + self._texto_memoria() + ctx
-            msgs = [{"role": "system", "content": sistema}] + self.hist[-16:] + [{"role": "user", "content": texto}]
+                INSTRUCOES_MEMORIA + self._texto_memoria(texto) + ctx
+            msgs = [{"role": "system", "content": sistema}] + self.hist + [{"role": "user", "content": texto}]
             corpo = {"model": MODELO_LLM, "messages": msgs, "stream": False, "keep_alive": -1,
-                     "options": {"temperature": 0.4 if com_ferramentas else 0.6, "num_predict": 200}}
+                     "options": {"temperature": 0.5 if com_ferramentas else 0.8, "num_predict": 220,
+                                 "num_ctx": NUM_CTX}}
+            extras = ferramentas_extras or []
+            nomes = NOMES_FERRAMENTAS | {f["function"]["name"] for f in extras}
             if com_ferramentas:
-                corpo["tools"] = FERRAMENTAS
+                corpo["tools"] = FERRAMENTAS + extras
             r = requests.post(OLLAMA + "/api/chat", timeout=120, json=corpo)
             r.raise_for_status()
             msg = r.json()["message"]
@@ -311,16 +415,17 @@ class Mente:
                         args = json.loads(args)
                     except ValueError:
                         args = {}
-                if f.get("name") in NOMES_FERRAMENTAS:
+                if f.get("name") in nomes:
                     acoes.append({"nome": f["name"], "args": args})
             resp = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S)
-            resp = self._aplicar_memoria(resp) if resp.strip() else ""
+            resp = self._aplicar_memoria(resp, texto) if resp.strip() else ""
             resp = re.sub(r"[*_#`>]+", "", resp)
-            resp = re.sub(r"[\U0001F000-\U0001FFFF☀-➿️‍]", "", resp).strip()
-            if resp.startswith("(execut"):  # imitou registro antigo em vez de chamar ferramenta
+            resp = re.sub(r"\([^)]{0,40}\)", "", resp)  # "(risos)", "(arrota)": não dá pra falar isso
+            resp = re.sub("[\U0001F000-\U0001FFFF☀-➿️‍]", "", resp).strip()
+            if resp.startswith("(execut"):
                 resp = ""
             if not resp and not acoes:
-                resp = "Entendi!"
+                resp = "Hum."
             self.hist.append({"role": "user", "content": texto})
             if acoes:  # histórico no formato oficial de ferramentas (ensina o modelo a chamar de novo)
                 self.hist.append({"role": "assistant", "content": "",
@@ -328,7 +433,14 @@ class Mente:
                 self.hist += [{"role": "tool", "content": "ok, o Pi executou e confirmou ao dono"} for _ in acoes]
             else:
                 self.hist.append({"role": "assistant", "content": resp})
+            if len(self.hist) > MAX_HIST:  # as mais antigas viram diário
+                corte = len(self.hist) - MAX_HIST // 2
+                while corte < len(self.hist) and self.hist[corte]["role"] != "user":
+                    corte += 1
+                self._arquivar(self.hist[:corte])
+                self.hist = self.hist[corte:]
             self.ultimo = time.time()
+            self._salvar_hist()
             return resp, acoes
 
 
@@ -381,14 +493,91 @@ def entender():
     if not texto:
         return jsonify(erro="texto vazio"), 400
     t0 = time.time()
+    habs = [h for h in (d.get("habilidades") or []) if isinstance(h, dict) and h.get("nome")]
+    extras = []
+    if habs:
+        extras.append(_f("usar_habilidade", "Usa uma habilidade que o James criou: " +
+                         "; ".join(f"{h['nome']} = {h.get('descricao', '')}" for h in habs),
+                         {"nome": {"type": "string", "enum": [h["nome"] for h in habs]},
+                          "pedido": {"type": "string", "description": "a frase do dono"}}, ["nome"]))
     try:
-        resp, acoes = mente.conversar(texto, d.get("contexto"), com_ferramentas=True)
+        resp, acoes = mente.conversar(texto, d.get("contexto"), com_ferramentas=True, ferramentas_extras=extras)
     except Exception as e:  # noqa: BLE001
         log.error("Ollama: %s", e)
         resp, acoes = "Não consegui pensar agora. Verifique se o Ollama está aberto no notebook.", []
     audio = boca.falar(resp) if resp and not acoes else None
     log.info("entendi (%.1fs): ações=%s resposta=%r", time.time() - t0, acoes, resp)
     return jsonify(resposta=resp, acoes=acoes, audio=base64.b64encode(audio).decode() if audio else None)
+
+
+MODELO_CODIGO = os.environ.get("JAMES_LLM_CODIGO", MODELO_LLM)
+
+PROMPT_PROGRAMAR = '''Você é um programador Python excelente. Escreva UMA habilidade para o assistente de voz
+James, que roda num Raspberry Pi 3. Responda SOMENTE com o código, dentro de um bloco ```python.
+
+Formato obrigatório:
+```python
+NOME = "nome_curto_sem_espacos"
+DESCRICAO = "o que a habilidade faz, numa frase"
+GATILHOS = ["frase curta que o dono fala", "outra forma de pedir"]
+EXEMPLO = "um pedido de exemplo, como o dono falaria"
+
+def executar(pedido, james):
+    # pedido = frase que o dono falou (str)
+    return "texto curto em português do Brasil para o James falar"
+```
+
+Regras OBRIGATÓRIAS:
+- Imports permitidos SOMENTE: math, random, datetime, json, re, time, statistics, string, itertools,
+  collections, unicodedata, calendar, textwrap, functools. Proibido: requests, os, sys, urllib, open,
+  eval, exec, getattr, dir, globals, e qualquer atributo que comece com "_".
+- O objeto james tem APENAS:
+    james.http_get(url, params=None) -> str        (GET na internet)
+    james.http_json(url, params=None) -> dict/list (GET que devolve JSON)
+    james.codificar_url(texto) -> str
+    james.agora() -> datetime
+    james.ler(chave, padrao=None) / james.guardar(chave, valor)   (memória própria, valores JSON)
+- Internet: só APIs públicas, gratuitas e SEM chave. Exemplos que funcionam:
+    clima: https://api.open-meteo.com/v1/forecast?latitude=-25.43&longitude=-49.27&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto
+    achar coordenadas: https://geocoding-api.open-meteo.com/v1/search?name=Curitiba&count=1&language=pt
+    cotação: https://economia.awesomeapi.com.br/json/last/USD-BRL  (campo "USDBRL" -> "bid")
+- Extraia do pedido o que precisar (números, nomes) com re. GATILHOS em minúsculas.
+- Pode devolver {"falar": str, "titulo": str, "linhas": [str, ...]} para mostrar uma lista no monitor.
+- Envolva a lógica em try/except e, no erro, devolva uma frase curta explicando.
+- A fala deve ter no máximo duas frases, com números fáceis de ouvir (ex.: "5 reais e 43 centavos").
+- O James é sarcástico e engraçado: pode pôr um comentário ácido curto na fala.
+'''
+
+
+@app.post("/programar")
+def programar():
+    """Escreve (ou conserta) o código de uma habilidade. O Pi valida, testa e pede confirmação."""
+    d = request.get_json(silent=True) or {}
+    descricao = (d.get("descricao") or "").strip()
+    if not descricao:
+        return jsonify(erro="descrição vazia"), 400
+    pedido = f"Habilidade pedida pelo dono: {descricao}"
+    if d.get("existentes"):
+        pedido += f"\nHabilidades que já existem (não repita o NOME): {', '.join(d['existentes'])}"
+    if d.get("codigo_anterior"):
+        pedido += f"\n\nCódigo atual:\n```python\n{d['codigo_anterior']}\n```"
+        pedido += (f"\nEle FALHOU com este erro: {d['erro']}\nCorrija o problema e devolva o código completo."
+                   if d.get("erro") else "\nAplique a mudança pedida e devolva o código completo (mesmo NOME).")
+    t0 = time.time()
+    try:
+        r = requests.post(OLLAMA + "/api/chat", timeout=300, json={
+            "model": MODELO_CODIGO, "stream": False, "keep_alive": -1,
+            "options": {"temperature": 0.2, "num_predict": 1500, "num_ctx": NUM_CTX},
+            "messages": [{"role": "system", "content": PROMPT_PROGRAMAR}, {"role": "user", "content": pedido}]})
+        r.raise_for_status()
+        texto = re.sub(r"<think>.*?</think>", "", r.json()["message"]["content"], flags=re.S)
+    except Exception as e:  # noqa: BLE001
+        log.error("programar: %s", e)
+        return jsonify(erro=str(e)), 500
+    m = re.search(r"```(?:python)?\s*\n(.*?)```", texto, re.S)
+    codigo = (m.group(1) if m else texto).strip() + "\n"
+    log.info("programei (%.1fs, %d linhas): %s", time.time() - t0, codigo.count("\n"), descricao[:80])
+    return jsonify(codigo=codigo)
 
 
 @app.post("/falar")
