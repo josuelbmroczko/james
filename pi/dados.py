@@ -35,6 +35,35 @@ CREATE TABLE IF NOT EXISTS itens (
     apagado INTEGER NOT NULL DEFAULT 0,
     criado TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lancamentos (      -- finanças: cada gasto ou entrada
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    data TEXT NOT NULL,                       -- 'YYYY-MM-DD HH:MM:SS'
+    tipo TEXT NOT NULL DEFAULT 'saida',       -- saida | entrada
+    valor REAL NOT NULL,
+    categoria TEXT NOT NULL DEFAULT 'Outros',
+    descricao TEXT NOT NULL DEFAULT '',
+    forma TEXT NOT NULL DEFAULT '',           -- pix, cartão, dinheiro...
+    apagado INTEGER NOT NULL DEFAULT 0,
+    criado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS contas (           -- contas a pagar
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    descricao TEXT NOT NULL,
+    valor REAL NOT NULL DEFAULT 0,
+    vencimento TEXT NOT NULL,                 -- 'YYYY-MM-DD'
+    repetir TEXT NOT NULL DEFAULT 'nao',      -- nao | mensal
+    paga INTEGER NOT NULL DEFAULT 0,
+    categoria TEXT NOT NULL DEFAULT 'Contas da casa',
+    apagado INTEGER NOT NULL DEFAULT 0,
+    criado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orcamento (        -- limite mensal por categoria
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    categoria TEXT NOT NULL,
+    limite REAL NOT NULL,
+    apagado INTEGER NOT NULL DEFAULT 0,
+    criado TEXT NOT NULL
+);
 """
 
 FMT = "%Y-%m-%d %H:%M:%S"
@@ -52,7 +81,7 @@ def nome_lista(t):
     return t or "geral"
 
 
-TABELAS = ("lembretes", "notas", "itens")
+TABELAS = ("lembretes", "notas", "itens", "lancamentos", "contas", "orcamento")
 
 
 class Dados:
@@ -202,7 +231,7 @@ class Dados:
 
     # ---------------------------------------------------------------- apagar / desfazer
     def apagar(self, tabela, ids):
-        assert tabela in ("lembretes", "notas", "itens")
+        assert tabela in TABELAS
         ids = list(ids)
         for i in ids:
             self._exec(f"UPDATE {tabela} SET apagado=1 WHERE id=?", (i,))

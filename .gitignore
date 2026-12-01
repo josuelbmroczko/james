@@ -22,3 +22,5 @@ gerenciador/.janela/
 pi/cozinha.json
 pi/cozinha_ref_*.npy
 pi/sons/
+pi/conversas.jsonl
+pi/dados.db.*

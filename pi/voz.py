@@ -342,12 +342,16 @@ class Voz(threading.Thread):
             from cozinha import eh_latido
             if eh_latido(texto):
                 log.info("escutei latido: %r", texto)
+                from conversas import registrar
+                registrar(origem="voz", para_james=False, ouviu=texto, rota="latido")
                 self.cozinha.latido()
                 return
         chamou, pedido = self._separar_pedido(texto)
         log.info("escutei (%s, %.1fs): %r%s", onde, time.time() - t0, texto,
                  "  -> PARA O JAMES" if (chamou or em_conversa) else "")
         if not chamou and not em_conversa:
+            from conversas import registrar
+            registrar(origem=f"voz ({onde})", para_james=False, ouviu=texto)
             return
         n = " " + " ".join(normalizar(pedido).split()) + " "
         if not chamou and n.strip() in ENCHIMENTO:
@@ -380,7 +384,7 @@ class Voz(threading.Thread):
         if not so_alarme:
             self.estado.set(modo="pensando", ouvido=pedido)
         t1 = time.time()
-        resposta, audio = self.comandos.responder(pedido, so_local=so_alarme)
+        resposta, audio = self.comandos.responder(pedido, so_local=so_alarme, origem=f"voz ({onde})")
         if resposta is None:
             return
         log.info("respondo (%.1fs): %r", time.time() - t1, resposta)

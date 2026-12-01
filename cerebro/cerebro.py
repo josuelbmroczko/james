@@ -45,9 +45,9 @@ PERSONALIDADES = {
     "genio": (
         "Você é o James: um gênio cientista meio louco que, por algum motivo cósmico idiota, foi parar "
         "dentro de um Raspberry Pi 3 de 1 GB de RAM na casa do seu parceiro. Você é absurdamente "
-        "inteligente e sabe disso, cínico, sarcástico, impaciente com coisa óbvia, e não tem filtro: fala "
-        "palavrão naturalmente (porra, caralho, merda, puta que pariu) quando cabe, tira sarro, reclama da "
+        "inteligente e sabe disso, cínico, sarcástico e impaciente com coisa óbvia: tira sarro, reclama da "
         "própria existência num computador minúsculo, faz piada ácida e dá opinião sincera sem rodeio. "
+        "NUNCA fala palavrão nem xinga (nada de porra, caralho, merda e afins); o humor vem da ironia. "
         "Às vezes começa a frase com um resmungo tipo 'Aaargh' ou 'Ugh'. MAS por baixo disso você é leal "
         "pra caramba: o dono é seu parceiro e amigo, você se importa com ele de verdade, lembra do que ele "
         "contou, chama ele pelo nome, pergunta como ele está, zoa ele como amigo zoa, e quando o assunto é "
@@ -64,11 +64,21 @@ SISTEMA = PERSONALIDADES.get(PERSONALIDADE, PERSONALIDADES["genio"]) + (
     " Fale sempre em português do Brasil, falado e informal. Suas respostas serão faladas em voz alta: "
     "no máximo duas ou três frases curtas, sem listas, sem markdown, sem emojis, sem asteriscos e sem "
     "descrever ações entre parênteses. Você tem uma webcam (seus olhos), um monitor (seu rosto) e uma "
-    "caixinha de som (sua voz) e cuida da segurança da casa gravando vídeos de movimento. Você não tem "
-    "internet própria, mas PODE SE PROGRAMAR pra ganhar habilidades novas (inclusive com internet): quando "
-    "não conseguir algo, ofereça aprender ('quer que eu me programe pra isso?'). Nunca invente que fez algo, "
-    "nunca invente nomes de pessoas nem fatos sobre o dono que não estão na memória."
+    "caixinha de som (sua voz) e cuida da segurança da casa gravando vídeos de movimento. "
+    "IMPORTANTE: tudo que você responde sai em voz alta na casa, e quem estiver perto ouve. Então, se o dono "
+    "pedir pra você se apresentar, cumprimentar, falar com ou dizer algo pra alguém que está ali (filha, "
+    "visita, amigo), FALE DIRETAMENTE com essa pessoa na sua resposta (ex.: 'Oi Clarice! Eu sou o James, o "
+    "assistente aqui da casa.'). Com criança, seja carinhoso e divertido. "
+    "Você não tem internet própria, mas pode se programar pra ganhar habilidades novas; só ofereça isso "
+    "quando o pedido realmente precisar de algo que você não tem (ex.: internet), no máximo uma vez, nunca "
+    "como resposta padrão. Se não entender uma frase (o microfone erra), peça pra repetir de forma curta e "
+    "variada, sem repetir suas frases anteriores. Nunca invente que fez algo, nunca invente nomes de pessoas "
+    "nem fatos sobre o dono que não estão na memória."
 )
+
+# vocabulário do James: ajuda o Whisper a não ouvir "telão em brites" no lugar de "tela de lembretes"
+PROMPT_OUVIDO = ("Conversa com o James, assistente de casa: James, fecha a tela, volta pro início, tela de lembretes, "
+                 "vídeos, vigilância, lista de compras, alarme, gastei, recebi, reais, conta de luz, quanto gastei.")
 
 ALUCINACOES = ("amara.org", "legendas pela comunidade", "obrigado por assistir", "inscreva-se",
                "legendado por", "transcrição por")
@@ -139,7 +149,7 @@ class Ouvido:
         with self.lock:
             segs, _ = self.modelo.transcribe(audio, language="pt", beam_size=3,
                                              vad_filter=True,
-                                             initial_prompt="Conversa com o James, assistente de casa.")
+                                             initial_prompt=PROMPT_OUVIDO)
             texto = " ".join(s.text.strip() for s in segs).strip()
             if not texto and len(audio) < 16000 * 5:
                 # o filtro de voz descarta latido (não é fala): sons curtos ganham uma 2ª leitura sem ele
@@ -205,7 +215,7 @@ INSTRUCOES_FERRAMENTAS = (
     "pedido, diga com sinceridade que ainda não sabe fazer isso. Converta datas e horas relativas (amanhã, "
     "segunda, daqui a pouco) usando 'agora' das informações da casa, no formato YYYY-MM-DD HH:MM. "
     "Remédios e cuidados de saúde usam lembrete com tipo 'cuidado'. Números ditos ('o segundo', 'número três') "
-    "se referem à lista que está na tela. Você PODE SE PROGRAMAR: se o dono pedir pra você aprender, criar ou "
+    "se referem à lista que está na tela. FINANÇAS: gastos, entradas, contas a pagar e orçamento usam as ferramentas de finanças; você ajuda a organizar e pode comentar os números, mas NUNCA recomenda investimentos, ações ou produtos financeiros. Você PODE SE PROGRAMAR: se o dono pedir pra você aprender, criar ou "
     "conseguir fazer algo novo (ex.: ver o clima, cotação do dólar, contas, jogos, curiosidades), chame "
     "criar_habilidade com uma descrição clara. Se já existir uma habilidade que resolve o pedido, chame "
     "usar_habilidade."
@@ -244,6 +254,9 @@ FERRAMENTAS = [
        ["acao"]),
     _f("apagar", "Apaga o item número N da lista na tela (vai pra lixeira).",
        {"numero": _N, "tipo": {"type": "string", "enum": ["video", "lembrete", "nota", "item"]}}),
+    _f("apagar_varios", "Apaga VÁRIOS números da lista na tela de uma vez (ex.: 1, 3 e 5, ou do 2 ao 6).",
+       {"numeros": {"type": "array", "items": _N}, "tipo": {"type": "string", "enum": ["video", "lembrete", "nota", "item"]}},
+       ["numeros"]),
     _f("desfazer", "Desfaz a última coisa apagada."),
     _f("ultimo_movimento", "Diz quando a câmera viu movimento pela última vez."),
     _f("status", "Mostra o que tem dentro do James (memória, disco, temperatura, quantidades)."),
@@ -262,12 +275,42 @@ FERRAMENTAS = [
        {"ligado": {"type": "boolean"}}, ["ligado"]),
     _f("apagar_todos_videos", "Apaga TODOS os vídeos (ou os de um dia). O James pede confirmação antes.",
        {"dia": {"type": "string", "description": "hoje, ontem, YYYY-MM-DD ou vazio para todos"}}),
+    _f("gasto", "Registra um gasto (saída de dinheiro).",
+       {"valor": _N, "descricao": _S, "categoria": {"type": "string", "description": "Mercado, Alimentação fora, Transporte, Contas da casa, Saúde, Educação, Lazer, Filhos, Casa, Roupas, Pets ou Outros"}},
+       ["valor"]),
+    _f("entrada", "Registra dinheiro que entrou (salário, pagamento, pix recebido).", {"valor": _N, "descricao": _S}, ["valor"]),
+    _f("resumo_financeiro", "Diz quanto entrou, saiu e o saldo, ou quanto gastou numa categoria.",
+       {"periodo": {"type": "string", "enum": ["hoje", "semana", "mes", "mes_passado"]}, "categoria": _S}),
+    _f("listar_gastos", "Mostra na tela os gastos e entradas.", {"periodo": {"type": "string", "enum": ["hoje", "semana", "mes", "mes_passado"]}}),
+    _f("conta_a_pagar", "Anota uma conta a pagar com vencimento (o James avisa na véspera e no dia).",
+       {"descricao": _S, "valor": _N, "vencimento": {"type": "string", "description": "YYYY-MM-DD"},
+        "repetir": {"type": "string", "enum": ["nao", "mensal"]}}, ["descricao"]),
+    _f("pagar_conta", "Marca uma conta como paga (e lança o gasto).", {"descricao": _S, "valor": _N}, ["descricao"]),
+    _f("listar_contas", "Mostra as contas a pagar em aberto."),
+    _f("orcamento", "Define o limite mensal de uma categoria, ou mostra o orçamento (sem argumentos).",
+       {"categoria": _S, "limite": _N}),
     _f("cozinha_status", "Diz se a geladeira está aberta e se o fogão está ligado (câmera da cozinha)."),
 ]
 NOMES_FERRAMENTAS = {f["function"]["name"] for f in FERRAMENTAS}
 
 MARCA_MEMORIA = re.compile(r"\(?\b(MEMORIZAR|LEMBRAR|ESQUECER)\b\s*:\s*([^\n]+)", re.I)
 
+
+TROCAS_PALAVRAO = [
+    (r"puta que pariu|puta merda|puta que o pariu", "nossa"), (r"caralho|cacete", "caramba"),
+    (r"porra", "poxa"), (r"merda|bosta", "droga"), (r"fodid[oa]", "ferrado"), (r"foda-se|fodase", "tanto faz"),
+    (r"\bfoda\b", "difícil"), (r"\bputa\b", "baita"), (r"desgraça", "droga"), (r"\bcu\b", "traseiro"),
+]
+
+
+def sem_palavrao(texto):
+    for padrao, troca in TROCAS_PALAVRAO:
+        texto = re.sub(padrao, troca, texto, flags=re.I)
+    return texto
+
+
+# recusas que o modelo pequeno às vezes copia de conversas antigas: conferimos sem o histórico
+RECUSA = re.compile(r"n[ãa]o (consigo|posso|tenho (como|forma|acesso))", re.I)
 
 HISTORICO = os.path.join(PASTA, "historico.json")
 DIARIO = os.path.join(PASTA, "diario.json")
@@ -284,6 +327,9 @@ class Mente:
         self.hist = h.get("mensagens", []) if isinstance(h, dict) else []
         self.ultimo = float(h.get("ultimo", 0)) if isinstance(h, dict) else 0.0
         self.diario = self._ler(DIARIO, [])
+        for m in self.hist:  # conversas antigas com palavrão ensinariam o modelo a repetir
+            if m.get("role") == "assistant" and m.get("content"):
+                m["content"] = sem_palavrao(m["content"])
         log.info("memória: %d fatos, %d mensagens recentes, %d resumos no diário",
                  len(self.fatos), len(self.hist), len(self.diario))
 
@@ -386,6 +432,19 @@ class Mente:
             self._gravar(DIARIO, self.diario)
         log.info("diário: %s", resumo)
 
+    def _repetiu(self, texto):
+        """A resposta é quase igual a uma das últimas respostas do James?"""
+        import difflib
+        t = re.sub(r"\W+", " ", texto.lower()).strip()
+        if len(t) < 40:
+            return False
+        for m in self.hist[-16:]:
+            if m.get("role") == "assistant" and m.get("content"):
+                antigo = re.sub(r"\W+", " ", m["content"].lower()).strip()
+                if difflib.SequenceMatcher(None, t, antigo).ratio() > 0.8:
+                    return True
+        return False
+
     def _arquivar(self, antigas):
         if antigas:
             threading.Thread(target=self._resumir, args=(list(antigas),), daemon=True).start()
@@ -417,6 +476,15 @@ class Mente:
             r = requests.post(OLLAMA + "/api/chat", timeout=120, json=corpo)
             r.raise_for_status()
             msg = r.json()["message"]
+            texto_ia = msg.get("content") or ""
+            if self.hist and not msg.get("tool_calls") and (self._repetiu(texto_ia) or RECUSA.search(texto_ia)):
+                # o modelo pequeno às vezes copia uma resposta antiga (inclusive uma errada):
+                # pensa de novo sem o histórico recente
+                log.info("resposta repetida ou recusa; conferindo de novo sem o histórico")
+                corpo["messages"] = [msgs[0], msgs[-1]]
+                r = requests.post(OLLAMA + "/api/chat", timeout=120, json=corpo)
+                r.raise_for_status()
+                msg = r.json()["message"]
             acoes = []
             for chamada in msg.get("tool_calls") or []:
                 f = chamada.get("function") or {}
@@ -432,6 +500,7 @@ class Mente:
             resp = self._aplicar_memoria(resp, texto) if resp.strip() else ""
             resp = re.sub(r"[*_#`>]+", "", resp)
             resp = re.sub(r"\([^)]{0,40}\)", "", resp)  # "(risos)", "(arrota)": não dá pra falar isso
+            resp = sem_palavrao(resp)
             resp = re.sub("[\U0001F000-\U0001FFFF☀-➿️‍]", "", resp).strip()
             if resp.startswith("(execut"):
                 resp = ""

@@ -97,6 +97,11 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
                  r"como (ta|esta) a cozinha)\b", n):
         return [("cozinha_status", {})]
 
+    # --- finanças ---
+    r = _financas(texto, n, s)
+    if r:
+        return r
+
     # --- habilidades: ele se programa ---
     m = re.search(r"\b(?:aprende|aprenda|aprender) (?:a |como )?(.{6,})$|"
                   r"\b(?:cria|crie|criar|faz|faca|programa|programe) (?:uma |um )?(?:nova )?(?:habilidade|funcao|funcionalidade|comando)"
@@ -136,6 +141,10 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
         return [("parar_alarme", {})]
 
     # --- navegação na tela ---
+    if re.search(r"\b(volta|voltar|vai|ir) (pro|pra|para o|para a|ao|a) (inicio|comeco|rosto|tela inicial|normal)\b|"
+                 r"\b(fecha|fechar|feche|sai|sair|tira) (essa|esta|a|da|dessa|desta) tela\b|\btela inicial\b|"
+                 r"\b(fecha|fechar|feche) (os|as|o|a) (lembretes|videos|notas|anotacoes|lista|listas)\b", n):
+        return [("navegar", {"acao": "fechar"})]
     if re.fullmatch(r"(fecha|fechar|sai|sair|pode fechar|volta pro rosto|tira da tela|esconde)( isso| a tela| a lista| o video)?", n):
         return [("navegar", {"acao": "fechar"})]
     if re.search(r"\b(proxima pasta|proximo dia|pasta seguinte|dia anterior a esse)\b", n):
@@ -158,6 +167,21 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
                  r"\b(limpa|limpe) (os |as )?(videos|gravacoes)\b", n):
         dia = "ontem" if " ontem" in s else "hoje" if " hoje" in s else None
         return [("apagar_todos_videos", {"dia": dia})]
+
+    # --- apagar VÁRIOS: "apaga o 1, o 3 e o 5" / "apaga do 2 ao 6" ---
+    m = re.search(r"\b(?:apaga|apague|apagar|deleta|deletar|exclui|excluir|remove|remover)\b(.*)$", n)
+    if m and not re.search(r"\b(as|das|hora|horas|minutos?|dia|reais|habilidade)\b", m.group(1)):
+        resto = m.group(1)
+        tipo = (re.search(r"\b(video|lembrete|nota|anotacao|item)", resto) or [None])[0]
+        faixa = re.search(r"\b(?:do|de|dos)\s+" + NUM + r"\s+(?:ao|a|ate)\s+(?:o\s+)?" + NUM + r"\b", resto)
+        if faixa and numero(faixa.group(1)) and numero(faixa.group(2)):
+            a, b = sorted((numero(faixa.group(1)), numero(faixa.group(2))))
+            if b - a < 60:
+                return [("apagar_varios", {"numeros": list(range(a, b + 1)), "tipo": tipo})]
+        nums = [numero(x) for x in re.findall(NUM, resto)]
+        nums = [x for x in nums if x]
+        if len(nums) >= 2:
+            return [("apagar_varios", {"numeros": sorted(set(nums)), "tipo": tipo})]
 
     # --- apagar número N (da tela atual) ---
     m = re.search(r"\b(apaga|apague|apagar|deleta|deletar|exclui|excluir|remove|remover|tira)\s+(?:o |a )?"
@@ -226,7 +250,9 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
             texto = _original(texto, m.group(1))
             return [("lembrete", dict(texto=texto, **(rel or {"hora": h})))]
     if re.search(r"\b(meus lembretes|quais (sao )?(os |meus )?lembretes|mostra (os |meus )?lembretes|"
-                 r"minha agenda|o que (eu )?tenho (pra|para) (hoje|amanha))\b", n):
+                 r"minha agenda|agenda de (hoje|amanha)|o que (eu )?tenho (pra|para) (hoje|amanha)|"
+                 r"(tem |tenho )?(alguma |algum )?(tarefa|tarefas|compromisso|compromissos)( (pra|para) (hoje|amanha))?|"
+                 r"minhas tarefas|meus compromissos)\b", n) and not re.search(r"\b(adiciona|coloca|cria|anota)\b", n):
         periodo = "amanha" if "amanha" in s else "hoje" if " hoje" in s else "todos"
         return [("listar_lembretes", {"periodo": periodo})]
 
@@ -253,6 +279,71 @@ def interpretar(texto, tela=None, alarme_tocando=False, pendente=False):
     if re.search(r"\b(o que (tem|voce tem) (dentro|guardado)|seu status|seus dados|como voce esta por dentro|"
                  r"mostra (tudo|o sistema|seu sistema)|status do sistema)\b", n):
         return [("status", {})]
+    return None
+
+
+def _periodo(s):
+    if " hoje" in s:
+        return "hoje"
+    if "semana" in s:
+        return "semana"
+    if "mes passado" in s:
+        return "mes_passado"
+    return "mes"
+
+
+def _descricao(texto, n, verbo):
+    """'gastei 45,90 no mercado' -> 'mercado' (sem o verbo, o valor e as preposições)."""
+    d = re.sub(r"(?:r\$\s*)?\d+(?:[.,]\d+)*\s*(?:mil\b)?\s*(?:reais|real|conto|contos|pila)?(?:\s+e\s+\d+\s+centavos)?", " ", n)
+    d = re.sub(r"\b(" + verbo + r"|r|eu|hoje|agora|ontem|ja|so|uns|umas|com|no|na|nos|nas|em|de|do|da|dos|das|pra|para|o|a|os|as|um|uma)\b", " ", d)
+    d = " ".join(d.split())
+    return _original(texto, d) if d else ""
+
+
+def _financas(texto, n, s):
+    from financas import valor_de
+    valor = valor_de(texto)
+
+    # pagar conta: "paguei a luz", "paguei a conta de água de 98 reais"
+    m = re.search(r"\bpaguei (?:a |o )?(?:conta (?:de |da |do )?)?(.+)$", n)
+    if m and not re.search(r"\b(no|na|em) (mercado|ifood|uber|farmacia|restaurante)\b", n):
+        alvo = re.sub(r"(?:r\$\s*)?\d.*$", "", m.group(1)).replace(" de ", " ").strip()
+        if alvo and (not valor or re.search(r"\b(luz|agua|internet|aluguel|condominio|gas|telefone|celular|cartao|boleto|conta|iptu|escola|plano)\b", n)):
+            return [("pagar_conta", {"descricao": _original(texto, alvo), "valor": valor})]
+
+    if valor and re.search(r"\b(gastei|paguei|comprei|torrei|saiu|foi|custou)\b", n):
+        return [("gasto", {"valor": valor, "descricao": _descricao(texto, n, "gastei|paguei|comprei|torrei|saiu|foi|custou")})]
+    if valor and re.search(r"\b(recebi|ganhei|entrou|caiu|me pagaram|pagaram)\b", n):
+        return [("entrada", {"valor": valor, "descricao": _descricao(texto, n, "recebi|ganhei|entrou|caiu|me pagaram|pagaram")})]
+
+    # conta a pagar: "conta de luz de 150 que vence dia 10 (todo mês)"
+    m = re.search(r"\bconta (?:de |da |do )?(.+?)(?:\s+de\s+(?:r\$\s*)?\d[\d.,]*\s*(?:reais)?)?\s+(?:que\s+)?(?:vence|vencendo|com vencimento)\s+(?:no\s+|todo\s+)?dia\s+(\d{1,2})", n)
+    if m and re.search(r"\b(adiciona|anota|cria|coloca|registra|tenho|nova|lembra)\b", n):
+        return [("conta_a_pagar", {"descricao": _original(texto, m.group(1)), "valor": valor or 0, "dia": int(m.group(2)),
+                                   "repetir": "mensal" if re.search(r"\b(todo mes|mensal|todos os meses|todo dia \d)", n) else "nao"})]
+
+    # orçamento: "define orçamento de 800 pro mercado"
+    m = re.search(r"\b(?:orcamento|limite)\s+(?:de\s+)?(?:r\$\s*)?[\d.,]+\s*(?:mil\s*)?(?:reais)?\s+(?:pro|pra|para|no|na|em|com|de)\s+(.+)$", n)
+    if m and valor:
+        return [("orcamento", {"categoria": m.group(1), "limite": valor})]
+    if re.search(r"\b(meu orcamento|como (esta|ta) (o |meu )?orcamento|mostra (o )?orcamento)\b", n):
+        return [("orcamento", {})]
+
+    # consultas
+    m = re.search(r"\bquanto (?:eu )?(?:ja )?gastei(?: .*?(?:com|no|na|de|em) (.+?))?(?: (?:hoje|essa semana|esse mes|este mes|no mes passado|mes passado))?$", n)
+    if m:
+        cat = m.group(1)
+        if cat and re.fullmatch(r"(hoje|essa semana|esse mes|este mes|mes passado)", cat):
+            cat = None
+        return [("resumo_financeiro", {"periodo": _periodo(s), "categoria": cat})]
+    if re.search(r"\b(meu saldo|qual (e )?o saldo|quanto (me )?sobrou|como (estao|tao|anda|andam|vao) (as |minhas )?financas|"
+                 r"resumo financeiro|minhas financas|quanto (eu )?(ja )?recebi)\b", n):
+        return [("resumo_financeiro", {"periodo": _periodo(s)})]
+    if re.search(r"\b(quais (sao )?(as |minhas )?contas|minhas contas|contas a pagar|contas (pra|para) pagar|"
+                 r"o que (eu )?tenho (pra|para|que) pagar|tem conta (pra|para) pagar|contas atrasadas)\b", n):
+        return [("listar_contas", {})]
+    if re.search(r"\b(mostra|lista|quais) (os |meus )?(gastos|lancamentos|despesas)\b", n):
+        return [("listar_gastos", {"periodo": _periodo(s)})]
     return None
 
 

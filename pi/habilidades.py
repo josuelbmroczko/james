@@ -42,7 +42,12 @@ NOMES_PROIBIDOS = {"open", "eval", "exec", "compile", "input", "breakpoint", "ex
 TEMPO_MAX = 25
 PALAVRAS_FRACAS = {"como", "quanto", "quanta", "hoje", "agora", "esta", "qual", "quais", "voce", "minha",
                    "meus", "minhas", "fazer", "dizer", "fala", "falar", "mostra", "mostrar", "quero",
-                   "saber", "sobre", "para", "isso", "aqui", "ainda", "pode", "vale", "valendo", "atual"}
+                   "saber", "sobre", "para", "isso", "aqui", "ainda", "pode", "vale", "valendo", "atual",
+                   # palavras dos comandos do próprio James: nunca ativam habilidade sozinhas
+                   "lembrete", "lembretes", "tela", "lista", "listas", "video", "videos", "foto", "fotos",
+                   "alarme", "alarmes", "agenda", "tarefa", "tarefas", "nota", "notas", "anotacao", "anotacoes",
+                   "vigilancia", "camera", "habilidade", "compras", "gastei", "gasto", "gastos", "conta", "contas",
+                   "dinheiro", "reais", "sincronizar", "inicio", "volta", "fecha"}
 # frases que indicam que a habilidade "rodou" mas na verdade falhou por dentro
 FALHA_DISFARCADA = re.compile(r"\berro\b|\berror\b|exception|traceback|keyerror|typeerror|nonetype|"
                               r"indices must|not subscriptable|has no attribute|object is not", re.I)

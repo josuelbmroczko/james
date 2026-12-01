@@ -92,10 +92,12 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
     <button data-t="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</button>
     <button data-t="videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg>Vídeos</button>
     <button data-t="cozinha"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg>Cozinha</button>
+    <button data-t="financas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M2 10h20M6 15h4"/></svg>Finanças</button>
     <button data-t="agenda"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>Agenda e listas</button>
     <button data-t="habilidades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>Habilidades</button>
     <button data-t="memoria"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 0"/></svg>Memória</button>
     <button data-t="conversar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"/></svg>Conversar</button>
+    <button data-t="conversas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/></svg>Histórico de conversas</button>
     <button data-t="sistema"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Sistema</button>
   </nav>
   <div class="saude">
@@ -194,6 +196,44 @@ pre{background:#0b0e16;border:1px solid var(--linha);border-radius:10px;padding:
       </div>
     </div>
   </div>
+</section>
+
+<!-- ======================= FINANÇAS ======================= -->
+<section class="tela" id="t-financas">
+  <h1>Finanças</h1><p class="sub">Gastos, entradas, contas e orçamento. Igual a falar "James, gastei 45 no mercado". <a href="#" onclick="abrirPlanilha();return false" style="color:var(--azul)">Abrir na planilha</a></p>
+  <div class="linha" style="margin:-8px 0 14px"><span class="rot">Período:</span>
+    <select id="fin-per" onchange="carregarFinancas()"><option value="mes">este mês</option><option value="semana">esta semana</option><option value="hoje">hoje</option><option value="mes_passado">mês passado</option></select></div>
+  <div class="grade g4">
+    <div class="card"><div class="rot">Entradas</div><div class="num" id="fin-ent" style="color:var(--verde)">—</div></div>
+    <div class="card"><div class="rot">Saídas</div><div class="num" id="fin-sai" style="color:#ff8a8a">—</div></div>
+    <div class="card"><div class="rot">Saldo</div><div class="num" id="fin-sal">—</div></div>
+    <div class="card"><div class="rot">Contas em aberto</div><div class="num" id="fin-contas">—</div></div>
+  </div>
+  <div class="grade g2" style="margin-top:16px">
+    <div class="card"><h2>Lançar</h2>
+      <div class="linha"><select id="l2-tipo"><option value="saida">gasto</option><option value="entrada">entrada</option></select>
+        <input type="text" id="l2-valor" placeholder="valor (ex.: 45,90)" style="width:130px">
+        <input type="text" id="l2-desc" placeholder="descrição (mercado, uber, salário...)" style="flex:1" onkeydown="if(event.key==='Enter')lancar()">
+        <button class="btn pri" onclick="lancar()">Lançar</button></div>
+      <h2 style="margin-top:16px">Gastos por categoria</h2><div id="fin-cat"></div>
+      <h2 style="margin-top:16px">Lançamentos</h2><div id="fin-lanc" style="max-height:340px;overflow:auto"></div></div>
+    <div class="grade" style="align-content:start">
+      <div class="card"><h2>Contas a pagar</h2>
+        <div class="linha" style="margin-bottom:8px"><input type="text" id="c2-desc" placeholder="conta (luz, aluguel...)" style="flex:1;min-width:120px"><input type="text" id="c2-valor" placeholder="valor" style="width:90px">
+          <input type="date" id="c2-venc" style="background:#0d1019;border:1px solid var(--linha2);border-radius:10px;padding:7px"><label class="rot linha" style="gap:4px"><input type="checkbox" id="c2-mensal"> todo mês</label><button class="btn pri" onclick="novaConta()">+</button></div>
+        <div id="fin-contas-l"></div></div>
+      <div class="card"><h2>Orçamento do mês</h2>
+        <div class="linha" style="margin-bottom:8px"><input type="text" id="o2-cat" placeholder="categoria (Mercado...)" style="flex:1"><input type="text" id="o2-lim" placeholder="limite" style="width:100px"><button class="btn pri" onclick="novoOrcamento()">Definir</button></div>
+        <div id="fin-orc"></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= CONVERSAS ======================= -->
+<section class="tela" id="t-conversas">
+  <h1>Histórico de conversas</h1><p class="sub">Tudo que o James ouviu e respondeu. Serve pra ver onde ele errou e melhorar.</p>
+  <div class="linha" style="margin:-8px 0 14px"><label class="rot linha" style="gap:6px"><input type="checkbox" id="cv-so" checked onchange="carregarConversas()"> só o que foi falado pro James</label><button class="btn peq" onclick="carregarConversas()">atualizar</button></div>
+  <div class="card" id="cv-lista" style="max-height:72vh;overflow:auto"></div>
 </section>
 
 <!-- ======================= AGENDA ======================= -->
@@ -300,7 +340,7 @@ function ir(t){
   telaAtual = t;
   document.querySelectorAll('#menu button').forEach(b => b.classList.toggle('ativo', b.dataset.t === t));
   document.querySelectorAll('.tela').forEach(s => s.classList.toggle('ativa', s.id === 't-' + t));
-  ({videos: carregarDias, cozinha: () => { carregarFoto(); carregarCozinha(true); }, agenda: carregarAgenda, habilidades: carregarHab, memoria: carregarMemoria, sistema: carregarSistema})[t]?.();
+  ({videos: carregarDias, cozinha: () => { carregarFoto(); carregarCozinha(true); }, financas: carregarFinancas, conversas: carregarConversas, agenda: carregarAgenda, habilidades: carregarHab, memoria: carregarMemoria, sistema: carregarSistema})[t]?.();
   $('aovivo').src = t === 'painel' && est.pi ? '/pi/stream' : '';
 }
 document.querySelectorAll('#menu button').forEach(b => b.onclick = () => ir(b.dataset.t));
@@ -429,6 +469,41 @@ async function enviarSom(){
   aviso(r.ok ? 'Som salvo no James' : (r.erro || 'falhou')); carregarCozinha();
 }
 setInterval(() => { if (telaAtual === 'cozinha') carregarCozinha(); }, 3000);
+
+// ---------------- finanças
+const R$ = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+async function carregarFinancas(){
+  const f = await api('/pi/api/financas?periodo=' + $('fin-per').value); if (!f.resumo) return;
+  const r = f.resumo; $('fin-ent').textContent = R$(r.entradas); $('fin-sai').textContent = R$(r.saidas);
+  $('fin-sal').textContent = R$(r.saldo); $('fin-sal').style.color = r.saldo < 0 ? 'var(--vermelho)' : 'var(--tx)';
+  const abertas = (f.contas || []).filter(c => !c.paga); $('fin-contas').textContent = R$(abertas.reduce((s, c) => s + c.valor, 0));
+  const maior = Math.max(1, ...r.por_categoria.map(x => x[1]));
+  r.por_categoria.length ? $('fin-cat').innerHTML = r.por_categoria.map(([c, v]) => `<div style="margin:6px 0"><div class="linha" style="justify-content:space-between"><span>${esc(c)}</span><b>${R$(v)}</b></div><div class="barra"><i style="width:${v / maior * 100}%"></i></div></div>`).join('') : vazio($('fin-cat'), 'Nenhum gasto no período.');
+  (f.lancamentos || []).length ? $('fin-lanc').innerHTML = f.lancamentos.map(l => `<div class="item"><span class="tag" style="${l.tipo === 'entrada' ? 'color:var(--verde)' : ''}">${l.data.slice(8, 10)}/${l.data.slice(5, 7)}</span><div class="txt">${esc(l.descricao || l.categoria)}<small>${esc(l.categoria)}</small></div><b style="color:${l.tipo === 'entrada' ? 'var(--verde)' : '#ff8a8a'}">${l.tipo === 'entrada' ? '+' : '-'}${R$(l.valor)}</b><button class="btn peq perigo" onclick="delFin('lancamentos',${l.id})">×</button></div>`).join('') : vazio($('fin-lanc'), 'Nada lançado.');
+  const hoje = new Date().toISOString().slice(0, 10);
+  abertas.length ? $('fin-contas-l').innerHTML = abertas.map(c => `<div class="item"><span class="tag ${c.vencimento < hoje ? 'cuidado' : ''}">${c.vencimento.slice(8)}/${c.vencimento.slice(5, 7)}</span><div class="txt">${esc(c.descricao)}<small>${c.vencimento < hoje ? 'ATRASADA · ' : ''}${c.repetir === 'mensal' ? 'todo mês' : 'uma vez'}</small></div><b>${R$(c.valor)}</b><button class="btn peq" onclick="pagar(${c.id})">paguei</button><button class="btn peq perigo" onclick="delFin('contas',${c.id})">×</button></div>`).join('') : vazio($('fin-contas-l'), 'Nenhuma conta em aberto.');
+  (f.orcamento || []).length ? $('fin-orc').innerHTML = f.orcamento.map(o => { const p = o.limite ? o.gasto / o.limite : 0; return `<div style="margin:8px 0"><div class="linha" style="justify-content:space-between"><span>${esc(o.categoria)}</span><span class="rot">${R$(o.gasto)} de ${R$(o.limite)}</span><button class="btn peq perigo" onclick="delFin('orcamento',${o.id})">×</button></div><div class="barra"><i style="width:${Math.min(100, p * 100)}%;background:${p >= 1 ? 'var(--vermelho)' : p >= .8 ? 'var(--amarelo)' : 'var(--verde)'}"></i></div></div>`; }).join('') : vazio($('fin-orc'), 'Sem orçamento definido.');
+}
+async function lancar(){ const v = $('l2-valor').value.trim(); if (!v) return aviso('Digite o valor');
+  const r = await api('/pi/api/financas/lancamento', {valor: v, descricao: $('l2-desc').value, tipo: $('l2-tipo').value});
+  aviso(r.erro || ('Lançado em ' + r.categoria + (r.aviso ? ' · ' + r.aviso : ''))); $('l2-valor').value = ''; $('l2-desc').value = ''; carregarFinancas(); }
+async function novaConta(){ const d = $('c2-desc').value.trim(), v = $('c2-venc').value; if (!d || !v) return aviso('Preencha a conta e o vencimento');
+  await api('/pi/api/financas/conta', {descricao: d, valor: $('c2-valor').value || 0, vencimento: v, repetir: $('c2-mensal').checked ? 'mensal' : 'nao'}); $('c2-desc').value = ''; $('c2-valor').value = ''; carregarFinancas(); }
+async function pagar(i){ await api('/pi/api/financas/conta/' + i + '/pagar', {}); aviso('Conta paga e lançada'); carregarFinancas(); }
+async function novoOrcamento(){ const c = $('o2-cat').value.trim(), l = $('o2-lim').value.trim(); if (!c || !l) return aviso('Preencha categoria e limite');
+  const r = await api('/pi/api/financas/orcamento', {categoria: c, limite: l}); aviso(r.erro || 'Orçamento de ' + r.categoria + ' definido'); carregarFinancas(); }
+async function delFin(t, i){ if (!confirm('Apagar?')) return; await api('/pi/api/financas/' + t + '/' + i, undefined, 'DELETE'); carregarFinancas(); }
+
+// ---------------- conversas
+async function carregarConversas(){
+  const r = await api('/pi/api/conversas?n=300&so_james=' + ($('cv-so').checked ? '1' : '0')); const it = (r.itens || []).slice().reverse();
+  if (!it.length) return vazio($('cv-lista'), 'Nenhuma conversa registrada ainda.');
+  const cor = {local: 'var(--verde)', ia: 'var(--azul)', offline: 'var(--amarelo)', latido: 'var(--roxo)'};
+  $('cv-lista').innerHTML = it.map(c => { const h = new Date(c.ts * 1000); const rota = (c.rota || '').split(':')[0];
+    return `<div class="item" style="align-items:flex-start"><span class="tag">${h.toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit'})} ${h.toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}</span>
+    <div class="txt"><b>${esc(c.pedido || c.ouviu || '')}</b>${c.resposta ? `<div style="color:var(--mut);margin-top:3px">James: ${esc(c.resposta)}</div>` : ''}
+    <small>${esc(c.origem || '')}${c.rota ? ` · <span style="color:${cor[rota] || 'var(--mut)'}">${esc(c.rota)}</span>` : ''}${c.acoes ? ' · ' + esc(c.acoes.map(a => a[0]).join(', ')) : ''}${c.segundos !== undefined ? ' · ' + c.segundos + ' s' : ''}</small></div></div>`; }).join('');
+}
 
 // ---------------- agenda
 async function carregarAgenda(){

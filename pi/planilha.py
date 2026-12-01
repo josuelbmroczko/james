@@ -24,7 +24,24 @@ CAMPOS = {
     "itens": {"lista": "lista", "texto": "texto", "feito": "feito", "criado": "criado"},
     "lembretes": {"texto": "texto", "quando": "quando", "repetir": "repetir", "tipo": "tipo", "ativo": "ativo"},
     "notas": {"texto": "texto", "criado": "criado"},
+    "lancamentos": {"data": "data", "tipo": "tipo", "valor": "valor", "categoria": "categoria",
+                    "descricao": "descricao", "forma": "forma"},
+    "contas": {"descricao": "descricao", "valor": "valor", "vencimento": "vencimento", "repetir": "repetir",
+               "paga": "paga", "categoria": "categoria"},
+    "orcamento": {"categoria": "categoria", "limite": "limite"},
 }
+
+
+def _numero(v):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return float(v)
+    t = str(v or "").replace("R$", "").strip()
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
 INTERVALO = 60
 
 
@@ -79,6 +96,28 @@ class Planilha(threading.Thread):
     # ------------------------------------------------------------ conversão
     def _do_remoto(self, tabela, r):
         """Linha da planilha -> campos do banco (ou None se a linha for inválida)."""
+        if tabela == "lancamentos":
+            from financas import categorizar
+            valor = _numero(r.get("valor"))
+            if valor is None:
+                return None
+            tipo = "entrada" if str(r.get("tipo") or "").strip().lower() in ("entrada", "receita", "recebi") else "saida"
+            desc = str(r.get("descricao") or "").strip()
+            return {"data": _data(r.get("data")) or _agora(), "tipo": tipo, "valor": abs(valor),
+                    "categoria": str(r.get("categoria") or "").strip() or categorizar(desc, tipo),
+                    "descricao": desc, "forma": str(r.get("forma") or "").strip()}
+        if tabela == "contas":
+            desc = str(r.get("descricao") or "").strip()
+            venc = _data(r.get("vencimento"))
+            if not desc or not venc:
+                return None
+            return {"descricao": desc, "valor": _numero(r.get("valor")) or 0.0, "vencimento": venc[:10],
+                    "repetir": "mensal" if str(r.get("repetir") or "").strip().lower() == "mensal" else "nao",
+                    "paga": 1 if _bool(r.get("paga")) else 0,
+                    "categoria": str(r.get("categoria") or "").strip() or "Contas da casa"}
+        if tabela == "orcamento":
+            cat, lim = str(r.get("categoria") or "").strip(), _numero(r.get("limite"))
+            return {"categoria": cat, "limite": lim} if cat and lim is not None else None
         texto = str(r.get("texto") or "").strip()
         if not texto:
             return None
@@ -101,7 +140,7 @@ class Planilha(threading.Thread):
         o = {"id": l["uid"], "atualizado": l["atualizado"]}
         for col_planilha, col_banco in CAMPOS[tabela].items():
             v = l.get(col_banco)
-            if col_banco in ("feito", "ativo"):
+            if col_banco in ("feito", "ativo", "paga"):
                 v = bool(v)
             o[col_planilha] = v
         return o

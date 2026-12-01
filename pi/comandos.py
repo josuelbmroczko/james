@@ -10,6 +10,9 @@ import logging
 from acoes import DIAS, Acoes
 from config import salvar_chave
 import re
+import time
+
+from conversas import registrar
 
 from entender_local import interpretar, norm
 
@@ -51,12 +54,23 @@ class Comandos:
         falas = [self.acoes.executar(nome, args) for nome, args in lista]
         return " ".join(f for f in falas if f)
 
-    def responder(self, texto, so_local=False):
-        """Devolve (resposta, audio_wav_ou_None). Com so_local, devolve (None, None) se não for comando local."""
+    def responder(self, texto, so_local=False, origem="voz"):
+        """Devolve (resposta, audio_wav_ou_None). Com so_local, devolve (None, None) se não for comando local.
+        Toda conversa vai pro diário (conversas.jsonl) pra dar pra revisar e melhorar depois."""
+        t0 = time.time()
+        self._rota, self._acoes = "?", []
+        resposta, audio = self._responder(texto, so_local)
+        if resposta is not None:
+            registrar(origem=origem, para_james=True, pedido=texto, rota=self._rota,
+                      acoes=[[n, a] for n, a in self._acoes], resposta=resposta, segundos=round(time.time() - t0, 1))
+        return resposta, audio
+
+    def _responder(self, texto, so_local=False):
         pendente = bool(self.acoes.pendente)
         local = interpretar(texto, self.estado.tela, bool(self.estado.alarme), pendente)
         if local:
             log.info("entendi localmente: %s", local)
+            self._rota, self._acoes = "local", local
             return self._executar(local), None
         if so_local:
             return None, None
@@ -65,6 +79,7 @@ class Comandos:
         hab = self.acoes.habilidades.achar(texto) if self.acoes.habilidades else None
         if hab:
             log.info("habilidade pelo gatilho: %s", hab)
+            self._rota, self._acoes = f"habilidade:{hab}", []
             return self.acoes.a_usar_habilidade(hab, texto), None
 
         if self.cerebro.online:
@@ -84,6 +99,7 @@ class Comandos:
                         args["repetir"] = "dias_uteis"
                     elif re.search(r"\b(toda semana|semanalmente|toda (segunda|terca|quarta|quinta|sexta)|todo (sabado|domingo))\b", n):
                         args["repetir"] = "semanal"
+            self._rota, self._acoes = "ia", acoes
             if acoes:
                 log.info("IA pediu ações: %s", acoes)
                 fala = self._executar(acoes)
@@ -92,5 +108,6 @@ class Comandos:
             audio = base64.b64decode(r["audio"]) if r.get("audio") else None
             return (r.get("resposta") or "Hum, fiquei sem resposta."), audio
 
+        self._rota = "offline"
         return ("Meu cérebro tá desligado lá no notebook, então agora eu sou só um Raspberry burro: entendo "
                 "alarme, lembrete, anotação, lista, vídeo, foto, vigilância e as habilidades que eu criei."), None

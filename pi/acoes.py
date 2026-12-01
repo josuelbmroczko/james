@@ -393,13 +393,52 @@ class Acoes:
             self.ultimo_apagado = "videos"
             self.a_videos_listar(dia)
             return f"Apaguei o vídeo {n}. Se foi engano, diga desfaz."
-        if c["fonte"] in ("lembretes", "notas", "itens"):
+        if c["fonte"] in ("lembretes", "notas", "itens", "lancamentos", "contas", "orcamento"):
             self.dados.apagar(c["fonte"], [alvo])
             self.ultimo_apagado = "dados"
-            nome = {"lembretes": "lembrete", "notas": "anotação", "itens": "item"}[c["fonte"]]
-            {"lembretes": self.a_listar_lembretes, "notas": self.a_ler_notas,
-             "itens": lambda: self.a_lista_ler(c["extra"]["lista"])}[c["fonte"]]()
+            nome = {"lembretes": "lembrete", "notas": "anotação", "itens": "item", "lancamentos": "lançamento",
+                    "contas": "conta", "orcamento": "orçamento"}[c["fonte"]]
+            self._recarregar_lista(c)
             return f"Apaguei {'a' if nome == 'anotação' else 'o'} {nome} {n}. Se foi engano, diga desfaz."
+        return "Isso eu não consigo apagar."
+
+    def _recarregar_lista(self, c):
+        {"lembretes": self.a_listar_lembretes, "notas": self.a_ler_notas,
+         "itens": lambda: self.a_lista_ler(c["extra"]["lista"]), "lancamentos": self.a_listar_gastos,
+         "contas": self.a_listar_contas, "orcamento": self.a_orcamento}[c["fonte"]]()
+
+    def a_apagar_varios(self, numeros, tipo=None):
+        """Apaga vários números da lista na tela de uma vez ('apaga o 1, o 3 e o 5')."""
+        c = self._ctx_valido()
+        nums = sorted({int(n) for n in (numeros or []) if str(n).isdigit() or isinstance(n, (int, float))}, reverse=True)
+        if not c or not nums:
+            return "Me mostra a lista primeiro e diga os números."
+        if len(nums) == 1:
+            return self.a_apagar(nums[0], tipo)
+        validos = [n for n in nums if 1 <= n <= len(c["ids"])]
+        if not validos:
+            return f"Essa lista só vai até o {len(c['ids'])}."
+        if c["fonte"] == "videos":
+            dia = c["extra"]["dia"]
+            os.makedirs(self.lixeira, exist_ok=True)
+            movidos = []
+            for n in validos:  # do maior pro menor: os números de baixo não mudam
+                alvo = c["ids"][n - 1]
+                origem = os.path.join(self.camera.pasta, dia, alvo.replace(":", "-"))
+                if os.path.isdir(origem):
+                    destino = os.path.join(self.lixeira, f"{dia}_{alvo.replace(':', '-')}")
+                    shutil.move(origem, destino)
+                    movidos.append((origem, destino))
+            if movidos:
+                self.lixeira_videos.append(("grupo", movidos))
+                self.ultimo_apagado = "videos"
+            self.a_videos_listar(dia)
+            return f"Apaguei {plural(len(movidos), 'vídeo', 'vídeos')}. Se foi engano, diga desfaz."
+        if c["fonte"] in ("lembretes", "notas", "itens", "lancamentos", "contas", "orcamento"):
+            self.dados.apagar(c["fonte"], [c["ids"][n - 1] for n in validos])
+            self.ultimo_apagado = "dados"
+            self._recarregar_lista(c)
+            return f"Apaguei {len(validos)} itens. Se foi engano, diga desfaz."
         return "Isso eu não consigo apagar."
 
     def a_apagar_todos_videos(self, dia=None):
@@ -538,7 +577,7 @@ class Acoes:
                 if teste.get("falar") else "a função executar não devolveu nenhum texto pra falar")
             log.info("tentativa %d falhou no teste: %s", tentativa + 1, erro)
         else:
-            return f"Puta que pariu, tentei três vezes e não consegui fazer isso funcionar. O último erro foi: {erro}"
+            return f"Que droga, tentei três vezes e não consegui fazer isso funcionar. O último erro foi: {erro}"
         self.pendente = {"codigo": codigo, "meta": meta, "quando": time.time()}
         linhas = [meta["DESCRICAO"], "Ativa com: " + ", ".join(map(str, meta["GATILHOS"][:4])),
                   "Teste: " + teste["falar"][:100], "", "diga SIM para instalar ou NÃO para jogar fora"]
@@ -611,6 +650,132 @@ class Acoes:
         linhas = [ln.replace("\t", "    ") for ln in cod.splitlines() if ln.strip()]
         self._mostrar_lista(f"Código: {n}.py", linhas, "codigo", list(range(len(linhas))))
         return f"Tá na tela, {plural(len(linhas), 'linha', 'linhas')} de puro gênio. Diz próximo pra rolar."
+
+    # ================================================================ finanças
+    @property
+    def fin(self):
+        from financas import Financas
+        if not hasattr(self, "_fin"):
+            self._fin = Financas(self.dados)
+        return self._fin
+
+    def a_gasto(self, valor, descricao="", categoria=None, forma=""):
+        from financas import falar_valor
+        try:
+            v = float(str(valor).replace(",", "."))
+        except ValueError:
+            return "Quanto foi o gasto?"
+        cat = self.fin.lancar(v, descricao or categoria or "gasto", "saida", categoria, forma)
+        aviso = self.fin.aviso_orcamento(cat)
+        return f"Anotado: {falar_valor(v)} em {cat}." + (f" {aviso}" if aviso else "")
+
+    def a_entrada(self, valor, descricao="", categoria=None):
+        from financas import falar_valor
+        try:
+            v = float(str(valor).replace(",", "."))
+        except ValueError:
+            return "Quanto entrou?"
+        cat = self.fin.lancar(v, descricao or "entrada", "entrada", categoria)
+        return f"Boa! Entrada de {falar_valor(v)} anotada em {cat}."
+
+    def a_resumo_financeiro(self, periodo="mes", categoria=None):
+        from financas import falar_valor, mostrar_valor
+        nomes = {"hoje": "hoje", "semana": "essa semana", "mes": "esse mês", "mes_passado": "no mês passado"}
+        periodo = periodo if periodo in nomes else "mes"
+        if categoria:
+            cat = self.fin._categoria_existente(categoria)
+            itens = self.fin.lancamentos(periodo, cat, "saida")
+            total = sum(i["valor"] for i in itens)
+            self._mostrar_lista(f"{cat} - {nomes[periodo]}",
+                                [f"{i['data'][8:10]}/{i['data'][5:7]}  {mostrar_valor(i['valor'])}  {i['descricao']}" for i in itens]
+                                or ["nenhum gasto"], "lancamentos", [i["id"] for i in itens])
+            return f"Com {cat} você gastou {falar_valor(total)} {nomes[periodo]}, em {plural(len(itens), 'compra', 'compras')}."
+        r = self.fin.resumo(periodo)
+        linhas = [f"Entradas: {mostrar_valor(r['entradas'])}", f"Saídas: {mostrar_valor(r['saidas'])}",
+                  f"Saldo: {mostrar_valor(r['saldo'])}", ""] + [f"{c}: {mostrar_valor(v)}" for c, v in r["por_categoria"]]
+        self._mostrar_lista(f"Finanças - {nomes[periodo]}", linhas, "resumo_fin", list(range(len(linhas))))
+        if not r["quantidade"]:
+            return f"Não tem nada anotado {nomes[periodo]}. Me fala quando gastar ou receber alguma coisa."
+        maior = f" O que mais pesou foi {r['por_categoria'][0][0]}, com {falar_valor(r['por_categoria'][0][1])}." \
+            if r["por_categoria"] else ""
+        sinal = "sobrou" if r["saldo"] >= 0 else "ficou no vermelho em"
+        return (f"{nomes[periodo].capitalize()} entrou {falar_valor(r['entradas'])} e saiu {falar_valor(r['saidas'])}, "
+                f"então {sinal} {falar_valor(abs(r['saldo']))}.{maior}")
+
+    def a_listar_gastos(self, periodo="mes"):
+        from financas import mostrar_valor
+        itens = self.fin.lancamentos(periodo if periodo in ("hoje", "semana", "mes", "mes_passado") else "mes")
+        if not itens:
+            return "Nenhum gasto ou entrada anotado nesse período."
+        linhas = [f"{i['data'][8:10]}/{i['data'][5:7]} {'+' if i['tipo'] == 'entrada' else '-'}{mostrar_valor(i['valor'])} "
+                  f"{i['categoria']}: {i['descricao']}" for i in itens]
+        self._mostrar_lista("Gastos e entradas", linhas, "lancamentos", [i["id"] for i in itens])
+        return f"Mostrei na tela {plural(len(itens), 'lançamento', 'lançamentos')}. Pra apagar, diga apaga o número tal."
+
+    def a_conta_a_pagar(self, descricao, valor=0, vencimento=None, dia=None, repetir="nao"):
+        from financas import falar_valor
+        hoje = datetime.date.today()
+        if vencimento:
+            venc = str(vencimento)[:10]
+        elif dia:
+            d = int(dia)
+            venc_d = hoje.replace(day=min(d, 28)) if d > 28 else hoje.replace(day=d)
+            if venc_d < hoje:
+                from financas import mais_um_mes
+                venc = mais_um_mes(venc_d.strftime("%Y-%m-%d"), d)
+            else:
+                venc = venc_d.strftime("%Y-%m-%d")
+        else:
+            return f"Quando vence a conta de {descricao}?"
+        try:
+            v = float(str(valor or 0).replace(",", "."))
+        except ValueError:
+            v = 0.0
+        self.fin.nova_conta(descricao, v, venc, "mensal" if repetir in ("mensal", "sim", True, "true") else "nao")
+        d = datetime.datetime.strptime(venc, "%Y-%m-%d")
+        rep = ", todo mês" if repetir in ("mensal", "sim", True, "true") else ""
+        return (f"Conta de {descricao}{' de ' + falar_valor(v) if v else ''} anotada, vence dia {d.day}/{d.month}{rep}. "
+                "Eu aviso na véspera e no dia.")
+
+    def a_pagar_conta(self, descricao, valor=None):
+        from financas import falar_valor
+        conta = self.fin.achar_conta(descricao)
+        if not conta:
+            if valor:
+                return self.a_gasto(valor, descricao)
+            return f"Não achei conta de {descricao} em aberto. Quanto foi? Aí eu anoto como gasto."
+        self.fin.pagar_conta(conta, valor)
+        prox = " Já deixei a do mês que vem anotada." if conta["repetir"] == "mensal" else ""
+        return f"Marquei a conta de {conta['descricao']} como paga, {falar_valor(valor or conta['valor'])}.{prox}"
+
+    def a_listar_contas(self):
+        from financas import falar_valor, mostrar_valor
+        cs = self.fin.contas()
+        if not cs:
+            return "Nenhuma conta em aberto. Que milagre."
+        hoje = datetime.date.today().strftime("%Y-%m-%d")
+        linhas = [f"{c['vencimento'][8:10]}/{c['vencimento'][5:7]}  {mostrar_valor(c['valor'])}  {c['descricao']}"
+                  f"{'  [ATRASADA]' if c['vencimento'] < hoje else ''}{'  (mensal)' if c['repetir'] == 'mensal' else ''}" for c in cs]
+        self._mostrar_lista("Contas a pagar", linhas, "contas", [c["id"] for c in cs])
+        total = sum(c["valor"] for c in cs)
+        atrasadas = [c for c in cs if c["vencimento"] < hoje]
+        extra = f" Atenção: {plural(len(atrasadas), 'está atrasada', 'estão atrasadas')}." if atrasadas else ""
+        return (f"Você tem {plural(len(cs), 'conta', 'contas')} em aberto, somando {falar_valor(total)}. "
+                f"A próxima é {cs[0]['descricao']}, dia {cs[0]['vencimento'][8:10]}.{extra}")
+
+    def a_orcamento(self, categoria=None, limite=None):
+        from financas import falar_valor, mostrar_valor
+        if categoria and limite:
+            cat = self.fin.definir_orcamento(categoria, float(str(limite).replace(",", ".")))
+            return f"Orçamento de {cat}: {falar_valor(limite)} por mês. Te aviso quando chegar perto."
+        os_ = self.fin.orcamentos()
+        if not os_:
+            return "Você ainda não tem orçamento. Fala, por exemplo: define orçamento de 800 reais pro mercado."
+        linhas = [f"{o['categoria']}: {mostrar_valor(o['gasto'])} de {mostrar_valor(o['limite'])} "
+                  f"({int(o['gasto'] / o['limite'] * 100) if o['limite'] else 0}%)" for o in os_]
+        self._mostrar_lista("Orçamento do mês", linhas, "orcamento", [o["id"] for o in os_])
+        estourados = [o["categoria"] for o in os_ if o["limite"] and o["gasto"] > o["limite"]]
+        return ("Tá na tela." + (f" Estourou: {', '.join(estourados)}." if estourados else " Tudo dentro do limite por enquanto."))
 
     # ================================================================ cozinha
     def a_fogao(self, ligado=True):

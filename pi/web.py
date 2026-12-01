@@ -202,7 +202,7 @@ def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None, planilha=
             return jsonify(erro="texto vazio"), 400
         estado.set(ouvido=texto, modo="pensando")
         try:
-            resposta, audio = comandos.responder(texto)
+            resposta, audio = comandos.responder(texto, origem="painel")
         finally:
             estado.set(modo="ocioso")
         estado.set(resposta=resposta)
@@ -482,6 +482,76 @@ def criar_app(cfg, estado, camera, voz, comandos, dados, cozinha=None, planilha=
     def api_videos_apagar_todos():
         d = request.get_json(silent=True) or {}
         return jsonify(resposta=comandos.acoes.apagar_videos_agora(d.get("dia")))
+
+    # ---- finanças ----
+    def _fin():
+        from financas import Financas
+        return Financas(dados)
+
+    @app.get("/api/financas")
+    @protegido
+    def api_financas():
+        f = _fin()
+        periodo = request.args.get("periodo", "mes")
+        r = f.resumo(periodo)
+        return jsonify(resumo=r, lancamentos=f.lancamentos(periodo), contas=f.contas(so_abertas=False)[-60:],
+                       orcamento=f.orcamentos())
+
+    @app.post("/api/financas/lancamento")
+    @protegido
+    def api_fin_lancamento():
+        d = request.get_json(silent=True) or {}
+        try:
+            valor = float(str(d.get("valor")).replace(",", "."))
+        except (TypeError, ValueError):
+            return jsonify(erro="valor inválido"), 400
+        cat = _fin().lancar(valor, d.get("descricao") or "", d.get("tipo") or "saida", d.get("categoria") or None,
+                            d.get("forma") or "")
+        return jsonify(ok=True, categoria=cat, aviso=_fin().aviso_orcamento(cat))
+
+    @app.post("/api/financas/conta")
+    @protegido
+    def api_fin_conta():
+        d = request.get_json(silent=True) or {}
+        if not d.get("descricao") or not d.get("vencimento"):
+            return jsonify(erro="conta e vencimento são obrigatórios"), 400
+        _fin().nova_conta(d["descricao"], float(str(d.get("valor") or 0).replace(",", ".")), d["vencimento"][:10],
+                          "mensal" if d.get("repetir") == "mensal" else "nao")
+        return jsonify(ok=True)
+
+    @app.post("/api/financas/conta/<int:i>/pagar")
+    @protegido
+    def api_fin_pagar(i):
+        f = _fin()
+        conta = next((c for c in f.contas() if c["id"] == i), None)
+        if not conta:
+            return jsonify(erro="conta não encontrada ou já paga"), 404
+        f.pagar_conta(conta)
+        return jsonify(ok=True)
+
+    @app.post("/api/financas/orcamento")
+    @protegido
+    def api_fin_orcamento():
+        d = request.get_json(silent=True) or {}
+        try:
+            return jsonify(ok=True, categoria=_fin().definir_orcamento(d["categoria"], float(str(d["limite"]).replace(",", "."))))
+        except (KeyError, TypeError, ValueError):
+            return jsonify(erro="categoria e limite são obrigatórios"), 400
+
+    @app.delete("/api/financas/<tabela>/<int:i>")
+    @protegido
+    def api_fin_apagar(tabela, i):
+        if tabela not in ("lancamentos", "contas", "orcamento"):
+            return jsonify(erro="tabela inválida"), 400
+        dados.apagar(tabela, [i])
+        return jsonify(ok=True)
+
+    @app.get("/api/conversas")
+    @protegido
+    def api_conversas():
+        from conversas import ultimas
+        n = min(1000, int(request.args.get("n", 200)))
+        return jsonify(itens=ultimas(n, so_james=request.args.get("so_james") == "1"))
 
     @app.get("/api/logs")
     @protegido

@@ -65,9 +65,29 @@ class Agenda(threading.Thread):
         self.dados.adiar(self.ultimo_tocado["id"], minutos)
         return True
 
+    def _contas_do_dia(self):
+        """Uma vez por dia, a partir das 9h: avisa contas atrasadas, vencendo hoje e amanhã."""
+        agora = datetime.datetime.now()
+        if agora.hour < 9 or getattr(self, "_contas_avisadas", None) == agora.date():
+            return
+        self._contas_avisadas = agora.date()
+        from financas import Financas
+        avisos = Financas(self.dados).avisos_do_dia()
+        if avisos:
+            texto = "Bom dia! Sobre as contas: " + "; ".join(avisos) + "."
+            log.info("aviso de contas: %s", texto)
+            self.estado.set(aviso=texto, aviso_ate=time.time() + 600)
+            self.voz.bip()
+            time.sleep(0.4)
+            self.voz.falar(texto)
+
     def run(self):
         nomear_thread("james-agenda")
         while True:
+            try:
+                self._contas_do_dia()
+            except Exception as e:  # noqa: BLE001
+                log.error("aviso de contas: %s", e)
             try:
                 for lem in self.dados.vencidos():
                     self.ultimo_tocado = lem

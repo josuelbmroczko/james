@@ -31,14 +31,20 @@ realmente fez. Pedidos comuns são entendidos direto no Pi (instantâneo, sem no
 | Câmera | "tira uma foto" · "liga/desliga a vigilância" · "para de gravar" |
 | Conversa | "vamos conversar" (sem precisar dizer James) · "tchau" |
 | Memória | conte coisas sobre você · "esquece tudo sobre mim" |
+| **Finanças** | "gastei 45,90 no mercado" · "recebi 3 mil de salário" · "quanto gastei esse mês?" · "qual meu saldo?" |
+| Contas e orçamento | "adiciona a conta de luz de 150 que vence dia 10 todo mês" · "paguei a luz" · "define orçamento de 800 pro mercado" |
 | **Se programar** | "aprende a ver o clima de Curitiba" → ele escreve, testa e pergunta "instalo?" → "sim" |
 | Habilidades | "quais habilidades você tem?" · "melhora a habilidade do clima pra dizer se vai chover" · "mostra o código do clima" · "remove a habilidade do dólar" |
 
 ## Personalidade e memória
-- Personalidade padrão `genio` (cínico, sarcástico, desbocado e leal). Para a versão educada:
+- Personalidade padrão `genio` (cínico, sarcástico e leal, sem palavrão). Para a versão educada:
   `set JAMES_PERSONALIDADE=educado` antes de `iniciar_cerebro.bat`.
 - Memória: fatos sobre você (`memoria.json`), conversa recente salva (`historico.json`) e diário com
   resumos das conversas antigas (`diario.json`). Tudo fica no notebook e nunca vai pro GitHub.
+
+## Diário de conversas
+Tudo que o James ouve e responde vai pra `pi/conversas.jsonl` (rota usada, ações, tempo). Veja no Gerenciador,
+aba Histórico de conversas: é a base pra corrigir o que ele entende errado.
 
 ## Habilidades (como ele se programa com segurança)
 O código é escrito pela IA no notebook e o Pi: (1) valida — só módulos seguros, sem `open`, `os`,

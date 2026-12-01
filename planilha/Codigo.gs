@@ -18,8 +18,11 @@ const ABAS = {
   itens:     { nome: 'Listas',     cols: ['lista', 'texto', 'feito', 'quantidade', 'obs', 'criado', 'atualizado', 'id'] },
   lembretes: { nome: 'Lembretes',  cols: ['texto', 'quando', 'repetir', 'tipo', 'ativo', 'atualizado', 'id'] },
   notas:     { nome: 'Anotações',  cols: ['texto', 'criado', 'atualizado', 'id'] },
+  lancamentos: { nome: 'Gastos e entradas', cols: ['data', 'tipo', 'valor', 'categoria', 'descricao', 'forma', 'atualizado', 'id'] },
+  contas:    { nome: 'Contas a pagar', cols: ['descricao', 'valor', 'vencimento', 'repetir', 'paga', 'categoria', 'atualizado', 'id'] },
+  orcamento: { nome: 'Orçamento', cols: ['categoria', 'limite', 'atualizado', 'id'] },
 };
-const DATAS = ['quando', 'criado', 'atualizado'];
+const DATAS = ['quando', 'criado', 'atualizado', 'data', 'vencimento'];
 
 function fuso_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
 function json_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
@@ -40,6 +43,11 @@ function completar_(t, sh, linha, valores) {
   if (!valores[c('id')]) { valores[c('id')] = Utilities.getUuid(); sh.getRange(linha, c('id') + 1).setValue(valores[c('id')]); }
   if (!valores[c('atualizado')]) { valores[c('atualizado')] = agora; sh.getRange(linha, c('atualizado') + 1).setValue(agora); }
   if (c('criado') >= 0 && !valores[c('criado')]) { valores[c('criado')] = agora; sh.getRange(linha, c('criado') + 1).setValue(agora); }
+  if (t === 'lancamentos') {
+    if (!valores[c('data')]) { valores[c('data')] = agora; sh.getRange(linha, c('data') + 1).setValue(agora); }
+    if (!valores[c('tipo')]) { valores[c('tipo')] = 'saida'; sh.getRange(linha, c('tipo') + 1).setValue('saida'); }
+  }
+  if (t === 'contas' && !valores[c('repetir')]) { valores[c('repetir')] = 'nao'; sh.getRange(linha, c('repetir') + 1).setValue('nao'); }
   if (t === 'lembretes') {
     if (!valores[c('repetir')]) { valores[c('repetir')] = 'nao'; sh.getRange(linha, c('repetir') + 1).setValue('nao'); }
     if (!valores[c('tipo')]) { valores[c('tipo')] = 'lembrete'; sh.getRange(linha, c('tipo') + 1).setValue('lembrete'); }
@@ -62,7 +70,9 @@ function ler_(t) {
 }
 
 function tudo_() {
-  return { itens: ler_('itens'), lembretes: ler_('lembretes'), notas: ler_('notas'), agora: fmt_(new Date()) };
+  const saida = { agora: fmt_(new Date()) };
+  Object.keys(ABAS).forEach(function (t) { saida[t] = aba_(t) ? ler_(t) : []; });
+  return saida;
 }
 
 function doGet(e) {
@@ -79,6 +89,7 @@ function doPost(e) {
   try {
     Object.keys(ABAS).forEach(function (t) {
       const cfg = ABAS[t], sh = aba_(t), colId = cfg.cols.indexOf('id') + 1;
+      if (!sh) return;
       const n = sh.getLastRow();
       const ids = n >= 2 ? sh.getRange(2, colId, n - 1, 1).getValues().map(function (r) { return String(r[0]); }) : [];
       const apagar = (d.apagar || {})[t] || [];

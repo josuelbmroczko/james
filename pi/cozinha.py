@@ -45,7 +45,7 @@ PADRAO = {
 }
 
 FALAS = {
-    "geladeira": ["Ô, a geladeira tá aberta faz {t}. Fecha essa porra, a conta de luz agradece.",
+    "geladeira": ["Ô, a geladeira tá aberta faz {t}. Fecha aí, a conta de luz agradece.",
                   "Geladeira aberta há {t}. Tá esperando a comida sair andando?",
                   "Ei, a geladeira continua aberta. Já faz {t}."],
     "fogao_tempo": ["O fogão tá ligado faz {t}. Tá tudo sob controle aí ou eu chamo os bombeiros?",
